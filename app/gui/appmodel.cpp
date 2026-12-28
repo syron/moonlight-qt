@@ -1,5 +1,8 @@
 #include "appmodel.h"
 
+#include "settings/streamingpreferences.h"
+
+#include <algorithm>
 #include <utility>
 
 AppModel::AppModel(QObject *parent)
@@ -7,6 +10,8 @@ AppModel::AppModel(QObject *parent)
 {
     connect(&m_BoxArtManager, &BoxArtManager::boxArtLoadComplete,
             this, &AppModel::handleBoxArtLoaded);
+    connect(StreamingPreferences::get(), &StreamingPreferences::appSortModeChanged,
+            this, &AppModel::handleSortModeChanged);
 }
 
 void AppModel::initialize(ComputerManager* computerManager, QString computerUuid, bool showHiddenGames)
@@ -38,6 +43,7 @@ void AppModel::initialize(ComputerManager* computerManager, QString computerUuid
         appList = m_Computer->appList;
     }
 
+    m_PlayHistory = PlayHistory::load(m_Computer->uuid);
     updateAppList(appList);
 }
 
@@ -166,7 +172,64 @@ QVector<NvApp> AppModel::getVisibleApps(const QVector<NvApp>& appList)
         }
     }
 
+    sortApps(visibleApps);
     return visibleApps;
+}
+
+void AppModel::sortApps(QVector<NvApp>& appList) const
+{
+    // NvComputer already sorts the app list by name. We use a stable sort here to
+    // preserve that order for ties, such as apps that have never been played.
+    switch (StreamingPreferences::get()->appSortMode)
+    {
+    case StreamingPreferences::ASM_RECENTLY_PLAYED:
+        std::stable_sort(appList.begin(), appList.end(), [this](const NvApp& app1, const NvApp& app2) {
+            return m_PlayHistory.value(PlayHistory::keyForApp(app1.name)).lastPlayedMs >
+                    m_PlayHistory.value(PlayHistory::keyForApp(app2.name)).lastPlayedMs;
+        });
+        break;
+    case StreamingPreferences::ASM_MOST_PLAYED:
+        std::stable_sort(appList.begin(), appList.end(), [this](const NvApp& app1, const NvApp& app2) {
+            return m_PlayHistory.value(PlayHistory::keyForApp(app1.name)).playTimeSecs >
+                    m_PlayHistory.value(PlayHistory::keyForApp(app2.name)).playTimeSecs;
+        });
+        break;
+    case StreamingPreferences::ASM_NAME:
+    default:
+        break;
+    }
+}
+
+void AppModel::handleSortModeChanged()
+{
+    // Always start from the name-sorted list to ensure ties are ordered by name
+    const QVector<NvApp> newVisibleList = getVisibleApps(m_AllApps);
+    Q_ASSERT(newVisibleList.count() == m_VisibleApps.count());
+
+    // Move the existing rows rather than resetting the model, so the view
+    // keeps the current selection and doesn't have to reload the box art.
+    for (int i = 0; i < newVisibleList.count(); i++) {
+        for (int j = i; j < m_VisibleApps.count(); j++) {
+            if (m_VisibleApps.at(j).id == newVisibleList.at(i).id) {
+                if (i != j) {
+                    beginMoveRows(QModelIndex(), j, j, QModelIndex(), i);
+                    m_VisibleApps.move(j, i);
+                    endMoveRows();
+                }
+                break;
+            }
+        }
+    }
+}
+
+void AppModel::reloadPlayHistory()
+{
+    if (m_Computer.isNull()) {
+        return;
+    }
+
+    m_PlayHistory = PlayHistory::load(m_Computer->uuid);
+    handleSortModeChanged();
 }
 
 void AppModel::updateAppList(QVector<NvApp> newList)

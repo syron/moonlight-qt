@@ -1,6 +1,7 @@
 #include "session.h"
 #include "settings/streamingpreferences.h"
 #include "streaming/streamutils.h"
+#include "backend/playhistory.h"
 #include "backend/richpresencemanager.h"
 
 #include <Limelight.h>
@@ -45,6 +46,7 @@
 #include <QImage>
 #include <QGuiApplication>
 #include <QCursor>
+#include <QElapsedTimer>
 #include <QScreen>
 
 #include <math.h>
@@ -2114,6 +2116,11 @@ void Session::exec()
     // Start rich presence to indicate we're in game
     RichPresenceManager presence(*m_Preferences, m_App.name);
 
+    // Record this session, so the app grid can be sorted by play history
+    PlayHistory::recordSessionStart(m_Computer->uuid, m_App.name);
+    QElapsedTimer playTimer;
+    playTimer.start();
+
     // Toggle the stats overlay if requested by the user
     m_OverlayManager.setOverlayState(Overlay::OverlayDebug, m_Preferences->showPerformanceOverlay);
 
@@ -2483,6 +2490,8 @@ void Session::exec()
 DispatchDeferredCleanup:
     // Switch back to synchronous logging mode
     StreamUtils::exitAsyncLoggingMode();
+
+    PlayHistory::recordSessionEnd(m_Computer->uuid, m_App.name, playTimer.elapsed() / 1000);
 
     // Uncapture the mouse and hide the window immediately,
     // so we can return to the Qt GUI ASAP.

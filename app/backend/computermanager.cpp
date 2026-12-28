@@ -3,6 +3,7 @@
 #include "identitymanager.h"
 #include "nvhttp.h"
 #include "nvpairingmanager.h"
+#include "playhistory.h"
 
 #include <Limelight.h>
 #include <QtEndian>
@@ -929,6 +930,8 @@ void ComputerManager::deleteHost(QSharedPointer<NvComputer> computer)
     // Delete cached box art synchronously so a rapid re-add of the same host
     // cannot race with deferred cache removal.
     BoxArtManager::deleteBoxArt(computer);
+
+    PlayHistory::remove(computer->uuid);
 
     // Persist the new host list with this computer deleted
     saveHosts();

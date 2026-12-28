@@ -2,6 +2,7 @@
 
 #include "backend/boxartmanager.h"
 #include "backend/computermanager.h"
+#include "backend/playhistory.h"
 #include "streaming/session.h"
 
 #include <QAbstractListModel>
@@ -42,6 +43,9 @@ public:
 
     Q_INVOKABLE void setAppDirectLaunch(int appIndex, bool directLaunch);
 
+    // Picks up sessions that were streamed since the history was last loaded
+    Q_INVOKABLE void reloadPlayHistory();
+
     QVariant data(const QModelIndex &index, int role) const override;
 
     int rowCount(const QModelIndex &parent) const override;
@@ -53,6 +57,8 @@ private slots:
 
     void handleBoxArtLoaded(QSharedPointer<NvComputer> computer, NvApp app, QUrl image);
 
+    void handleSortModeChanged();
+
 signals:
     void computerLost();
 
@@ -63,10 +69,13 @@ private:
 
     bool isAppCurrentlyVisible(const NvApp& app);
 
+    void sortApps(QVector<NvApp>& appList) const;
+
     QSharedPointer<NvComputer> m_Computer;
     BoxArtManager m_BoxArtManager;
     ComputerManager* m_ComputerManager;
     QVector<NvApp> m_VisibleApps, m_AllApps;
+    QHash<QString, PlayHistory::Entry> m_PlayHistory;
     int m_CurrentGameId;
     bool m_ShowHiddenGames;
 };

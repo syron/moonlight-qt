@@ -368,6 +368,43 @@ ApplicationWindow {
             }
 
             NavigableToolButton {
+                id: sortButton
+                visible: stackView.currentItem instanceof AppView
+
+                iconSource: "qrc:/res/sort.svg"
+
+                ToolTip.delay: 1000
+                ToolTip.timeout: 3000
+                ToolTip.visible: hovered && !sortMenu.visible
+                ToolTip.text: qsTr("Sort games")
+
+                onClicked: sortMenu.open()
+
+                Keys.onDownPressed: {
+                    stackView.currentItem.forceActiveFocus(Qt.TabFocus)
+                }
+
+                NavigableMenu {
+                    id: sortMenu
+                    y: sortButton.height
+                    initiator: sortButton
+
+                    AppSortMenuItem {
+                        text: qsTr("Name")
+                        sortMode: StreamingPreferences.ASM_NAME
+                    }
+                    AppSortMenuItem {
+                        text: qsTr("Recently played")
+                        sortMode: StreamingPreferences.ASM_RECENTLY_PLAYED
+                    }
+                    AppSortMenuItem {
+                        text: qsTr("Most played")
+                        sortMode: StreamingPreferences.ASM_MOST_PLAYED
+                    }
+                }
+            }
+
+            NavigableToolButton {
                 property string browserUrl: ""
 
                 id: updateButton
