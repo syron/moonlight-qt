@@ -5,14 +5,17 @@ import Theme 1.0
 
 // Full window status display for starting, resuming, and quitting games
 Rectangle {
+    id: stageView
+
     property alias title: titleLabel.text
     property alias stage: stageLabel.text
     property alias spinning: spinner.visible
     property alias boxArt: cover.source
     property bool contentVisible: true
 
-    // The keys that disconnect the stream, like "Ctrl+Alt+Shift+Q"
-    property string disconnectKeys
+    // The keys and gamepad buttons that disconnect the stream
+    property var disconnectKeys: []
+    property var disconnectButtons: []
 
     readonly property bool compact: width < 760 || height < 480
 
@@ -76,38 +79,25 @@ Rectangle {
         }
     }
 
-    Row {
+    Column {
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 40
+        anchors.bottomMargin: compact ? 24 : 40
         anchors.horizontalCenter: parent.horizontalCenter
-        spacing: 8
-        visible: contentVisible && disconnectKeys !== ""
+        spacing: 10
+        visible: contentVisible
 
-        Label {
-            anchors.verticalCenter: parent.verticalCenter
-            rightPadding: 6
-            text: qsTr("End the stream with")
-            color: "#DDE0E5"
-            font.pixelSize: 17
+        KeyHint {
+            anchors.horizontalCenter: parent.horizontalCenter
+            label: qsTr("End the stream with")
+            keys: disconnectButtons
+            keyColor: Qt.lighter(stageView.color, 1.7)
         }
 
-        Repeater {
-            model: disconnectKeys === "" ? [] : disconnectKeys.split("+")
-
-            Rectangle {
-                width: keyLabel.implicitWidth + 24
-                height: 34
-                radius: 8
-                color: Qt.lighter(parent.parent.color, 1.7)
-
-                Label {
-                    id: keyLabel
-                    anchors.centerIn: parent
-                    text: modelData
-                    font.pixelSize: 16
-                    font.weight: Font.DemiBold
-                }
-            }
+        KeyHint {
+            anchors.horizontalCenter: parent.horizontalCenter
+            label: disconnectButtons.length > 0 ? qsTr("or on the keyboard") : qsTr("End the stream with")
+            keys: disconnectKeys
+            keyColor: Qt.lighter(stageView.color, 1.7)
         }
     }
 }

@@ -20,6 +20,7 @@
         <file>gui/SegmentButton.qml</file>
         <file>gui/CoverArt.qml</file>
         <file>gui/StageView.qml</file>
+        <file>gui/KeyHint.qml</file>
         <file>gui/SettingCard.qml</file>
         <file>gui/SettingSwitch.qml</file>
         <file>gui/SettingsGroup.qml</file>

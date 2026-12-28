@@ -76,7 +76,8 @@ Item {
     {
         // Reuse this segue view so we stay alive until sessionFinished() fires
         stageText = qsTranslate("QuitSegue", "Quitting %1...").arg(appName)
-        stageView.disconnectKeys = ""
+        stageView.disconnectKeys = []
+        stageView.disconnectButtons = []
         stageView.spinning = true
         stageView.contentVisible = true
 
@@ -174,12 +175,12 @@ Item {
         asynchronous: true
 
         onLoaded: {
-            // Set the hint text. We do this here rather than
+            // Set the keys and buttons to show. We do this here rather than
             // in the StageView itself to synchronize
             // with Session.exec() which requires no concurrent
             // gamepad usage.
-            stageView.disconnectKeys = SdlGamepadKeyNavigation.getConnectedGamepads() > 0 ?
-                        qsTr("Start+Select+L1+R1") : qsTr("Ctrl+Alt+Shift+Q")
+            stageView.disconnectButtons = SdlGamepadKeyNavigation.getDisconnectButtons()
+            stageView.disconnectKeys = qsTr("Ctrl+Alt+Shift+Q").split("+")
 
             // Stop GUI gamepad usage now
             SdlGamepadKeyNavigation.disable()
