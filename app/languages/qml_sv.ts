@@ -55,6 +55,62 @@
         <source>Are you sure you want to quit %1? Any unsaved progress will be lost.</source>
         <translation>Är du säker på att du vill avsluta %1? Alla osparade framsteg kommer att gå förlorade.</translation>
     </message>
+    <message>
+        <source>Running now</source>
+        <translation>Körs nu</translation>
+    </message>
+    <message>
+        <source>Last played</source>
+        <translation>Senast spelat</translation>
+    </message>
+    <message>
+        <source>%1, %2 in total</source>
+        <translation>%1, totalt %2</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>Återuppta</translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation>Spela</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>Inställningar</translation>
+    </message>
+    <message>
+        <source>%1 × %2, %3 FPS</source>
+        <translation>%1 × %2, %3 FPS</translation>
+    </message>
+    <message>
+        <source>HDR on, %1 Mbps</source>
+        <translation>HDR på, %1 Mbit/s</translation>
+    </message>
+    <message>
+        <source>HDR off, %1 Mbps</source>
+        <translation>HDR av, %1 Mbit/s</translation>
+    </message>
+    <message>
+        <source>All games</source>
+        <translation>Alla spel</translation>
+    </message>
+    <message>
+        <source>Recently played</source>
+        <translation>Senast spelade</translation>
+    </message>
+    <message>
+        <source>Most played</source>
+        <translation>Mest spelade</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Namn</translation>
+    </message>
+    <message>
+        <source>Running</source>
+        <translation>Körs</translation>
+    </message>
 </context>
 <context>
     <name>CliPair</name>
@@ -349,6 +405,62 @@
         <location filename="../gui/PcView.qml" line="351"/>
         <source>Enter the new name for this PC:</source>
         <translation>Ange ett nytt namn för PCn:</translation>
+    </message>
+    <message>
+        <source>Choose a PC</source>
+        <translation>Välj dator</translation>
+    </message>
+    <message>
+        <source>Add PC</source>
+        <translation>Lägg till dator</translation>
+    </message>
+    <message>
+        <source>Moonlight is looking for more PCs on your network.</source>
+        <translation>Moonlight letar efter fler datorer på ditt nätverk.</translation>
+    </message>
+    <message>
+        <source>Connecting</source>
+        <translation>Ansluter</translation>
+    </message>
+    <message>
+        <source>Not paired</source>
+        <translation>Inte parkopplad</translation>
+    </message>
+    <message>
+        <source>Show games</source>
+        <translation>Visa spel</translation>
+    </message>
+    <message>
+        <source>Pair</source>
+        <translation>Parkoppla</translation>
+    </message>
+    <message>
+        <source>Wake signal sent. This may take a minute.</source>
+        <translation>Väckningssignal skickad. Det kan ta en minut.</translation>
+    </message>
+    <message>
+        <source>Can be woken over the network</source>
+        <translation>Kan väckas via nätverket</translation>
+    </message>
+    <message>
+        <source>You&apos;ll get a PIN to enter on the PC</source>
+        <translation>Du får en kod att skriva in på datorn</translation>
+    </message>
+    <message>
+        <source>Running: %1</source>
+        <translation>Körs: %1</translation>
+    </message>
+    <message>
+        <source>Last played: %1</source>
+        <translation>Senast spelat: %1</translation>
+    </message>
+    <message>
+        <source>Ready to stream</source>
+        <translation>Redo att streama</translation>
+    </message>
+    <message>
+        <source>More options</source>
+        <translation>Fler val</translation>
     </message>
 </context>
 <context>
@@ -1192,6 +1304,50 @@
         <source>Automatically detect blocked connections (Recommended)</source>
         <translation>Upptäcker automatiskt blockerade anslutningar (Rekommenderas)</translation>
     </message>
+    <message>
+        <source>Video</source>
+        <translation>Bild</translation>
+    </message>
+    <message>
+        <source>Audio</source>
+        <translation>Ljud</translation>
+    </message>
+    <message>
+        <source>Host PC</source>
+        <translation>Speldator</translation>
+    </message>
+    <message>
+        <source>Interface</source>
+        <translation>Gränssnitt</translation>
+    </message>
+    <message>
+        <source>Mouse and keyboard</source>
+        <translation>Mus och tangentbord</translation>
+    </message>
+    <message>
+        <source>Gamepad</source>
+        <translation>Handkontroll</translation>
+    </message>
+    <message>
+        <source>Advanced</source>
+        <translation>Avancerat</translation>
+    </message>
+    <message>
+        <source>Resolution</source>
+        <translation>Upplösning</translation>
+    </message>
+    <message>
+        <source>Frame rate</source>
+        <translation>Bildfrekvens</translation>
+    </message>
+    <message>
+        <source>When to capture shortcuts</source>
+        <translation>När kortkommandon fångas</translation>
+    </message>
+    <message>
+        <source>Renderer</source>
+        <translation>Renderare</translation>
+    </message>
 </context>
 <context>
     <name>StreamSegue</name>
@@ -1323,6 +1479,48 @@
         <location filename="../gui/main.qml" line="487"/>
         <source>Are you sure you want to quit?</source>
         <translation>Är du säker på att du vill avsluta?</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Tillbaka</translation>
+    </message>
+</context>
+<context>
+    <name>StageView</name>
+    <message>
+        <source>End the stream with</source>
+        <translation>Avsluta strömmen med</translation>
+    </message>
+</context>
+<context>
+    <name>Theme</name>
+    <message>
+        <source>Not played yet</source>
+        <translation>Inte spelat än</translation>
+    </message>
+    <message>
+        <source>Today</source>
+        <translation>I dag</translation>
+    </message>
+    <message>
+        <source>Yesterday</source>
+        <translation>I går</translation>
+    </message>
+    <message>
+        <source>%1 days ago</source>
+        <translation>%1 dagar sedan</translation>
+    </message>
+    <message>
+        <source>under 1 min</source>
+        <translation>under 1 min</translation>
+    </message>
+    <message>
+        <source>%1 min</source>
+        <translation>%1 min</translation>
+    </message>
+    <message>
+        <source>%1 h %2 min</source>
+        <translation>%1 tim %2 min</translation>
     </message>
 </context>
 </TS>

@@ -1,10 +1,12 @@
 import QtQuick 2.9
 import QtQuick.Controls 2.2
-import QtQuick.Controls.Material 2.2
+import QtQuick.Layouts 1.3
 
 import AppModel 1.0
 import ComputerManager 1.0
 import SdlGamepadKeyNavigation 1.0
+import StreamingPreferences 1.0
+import Theme 1.0
 
 CenteredGridView {
     property string computerUuid
@@ -15,9 +17,58 @@ CenteredGridView {
     id: appGrid
     focus: true
     activeFocusOnTab: true
-    topMargin: 20
-    bottomMargin: 5
-    cellWidth: 230; cellHeight: 297;
+    bottomMargin: 20
+
+    // Box art, 2 lines of text, and spacing to the next row
+    cellHeight: Math.round(cardWidth * 4 / 3) + 80
+
+    // Set once we've given focus to something on behalf of a gamepad user
+    property bool initialFocusDone: false
+
+    // Set while we're away to stream a game
+    property bool returningFromStream: false
+
+    function launchOrResumeApp(appId, appName, quitExistingApp)
+    {
+        if (appGrid.StackView.status !== StackView.Active) {
+            return
+        }
+
+        var runningId = appModel.getRunningAppId()
+        if (runningId !== 0 && runningId !== appId) {
+            if (quitExistingApp) {
+                quitAppDialog.appName = appModel.getRunningAppName()
+                quitAppDialog.segueToStream = true
+                quitAppDialog.nextAppName = appName
+                quitAppDialog.nextAppId = appId
+                quitAppDialog.open()
+            }
+
+            return
+        }
+
+        var boxArt = appModel.getBoxArt(appId)
+        var component = Qt.createComponent("StreamSegue.qml")
+        returningFromStream = true
+        stackView.push(component, {
+                           "appName": appName,
+                           "session": appModel.createSessionForApp(appId),
+                           "isResume": runningId === appId,
+                           "boxArt": boxArt,
+                           "tint": appModel.getBoxArtTint(boxArt)
+                       })
+    }
+
+    function quitRunningGame()
+    {
+        if (appGrid.StackView.status !== StackView.Active) {
+            return
+        }
+
+        quitAppDialog.appName = appModel.getRunningAppName()
+        quitAppDialog.segueToStream = false
+        quitAppDialog.open()
+    }
 
     function computerLost()
     {
@@ -38,9 +89,20 @@ CenteredGridView {
         // We may be returning from a streaming session
         appModel.reloadPlayHistory()
 
+        // Show the panel with the game that was just streamed, since the user may want
+        // to resume or quit it. If the launch failed, the error dialog needs the focus.
+        if (returningFromStream && !streamSegueErrorDialog.visible) {
+            positionViewAtBeginning()
+            wasAtBeginning = true
+            focusFirstControl()
+            initialFocusDone = true
+        }
+        returningFromStream = false
+
         // Highlight the first item if a gamepad is connected
-        if (currentIndex === -1 && SdlGamepadKeyNavigation.getConnectedGamepads() > 0) {
-            currentIndex = 0
+        if (!initialFocusDone && SdlGamepadKeyNavigation.getConnectedGamepads() > 0) {
+            focusFirstControl()
+            initialFocusDone = true
         }
 
         if (!showGames && !showHiddenGames) {
@@ -49,7 +111,7 @@ CenteredGridView {
             if (directLaunchAppIndex >= 0) {
                 // Start the direct launch app if nothing else is running
                 currentIndex = directLaunchAppIndex
-                currentItem.launchOrResumeSelectedApp(false)
+                launchOrResumeApp(currentItem.appId, currentItem.appName, false)
 
                 // Set showGames so we will not loop when the stream ends
                 showGames = true
@@ -70,167 +132,374 @@ CenteredGridView {
 
     model: appModel
 
+    header: Item {
+        // Called when navigating up from the grid or down from the toolbar
+        function takeFocus() {
+            if (featuredPanel.visible) {
+                playButton.forceActiveFocus(Qt.TabFocus)
+                return true
+            }
+            return focusSortButtons()
+        }
+
+        function focusSortButtons() {
+            if (sortRow.visible) {
+                for (var i = 0; i < sortRepeater.count; i++) {
+                    if (sortRepeater.itemAt(i).selected) {
+                        sortRepeater.itemAt(i).forceActiveFocus(Qt.TabFocus)
+                        return true
+                    }
+                }
+            }
+            return false
+        }
+
+        // Use a smaller panel if there wouldn't be much room left for the grid
+        readonly property bool compact: appGrid.height < 640 || appGrid.width < 800
+
+        width: appGrid.width - 2 * appGrid.sideInset
+        height: headerColumn.height + 20
+
+        Column {
+            id: headerColumn
+            x: appGrid.cardSpacing / 2
+            y: 8
+            width: parent.width - appGrid.cardSpacing
+            spacing: 28
+
+            Rectangle {
+                id: featuredPanel
+                visible: appModel.featuredAppId !== 0
+                width: parent.width
+                height: featuredCover.height + (compact ? 40 : 56)
+                radius: Theme.cardRadius
+                color: appModel.getBoxArtTint(appModel.featuredAppBoxArt)
+
+                CoverArt {
+                    id: featuredCover
+                    x: compact ? 20 : 28
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: compact ? 111 : 189
+                    height: compact ? 148 : 252
+                    source: appModel.featuredAppBoxArt
+                    name: appModel.featuredAppName
+                    appCollectorGame: appModel.featuredAppCollectorGame
+                    cornerColor: featuredPanel.color
+                }
+
+                Column {
+                    anchors.left: featuredCover.right
+                    anchors.leftMargin: compact ? 24 : 36
+                    anchors.right: streamInfoButton.visible ? streamInfoButton.left : parent.right
+                    anchors.rightMargin: 24
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: compact ? 4 : 8
+
+                    Label {
+                        width: parent.width
+                        text: appModel.featuredAppRunning ? qsTr("Running now") : qsTr("Last played")
+                        color: Theme.accent
+                        font.pixelSize: 16
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
+
+                    Label {
+                        width: parent.width
+                        text: appModel.featuredAppName
+                        textFormat: Text.PlainText
+                        font.pixelSize: compact ? 30 : 48
+                        font.weight: Font.Bold
+                        font.letterSpacing: compact ? 0 : -0.8
+                        wrapMode: Text.Wrap
+                        maximumLineCount: compact ? 1 : 2
+                        elide: Text.ElideRight
+                    }
+
+                    Label {
+                        width: parent.width
+                        visible: appModel.featuredAppLastPlayed > 0
+                        text: qsTr("%1, %2 in total").arg(Theme.lastPlayedText(appModel.featuredAppLastPlayed))
+                                                     .arg(Theme.playTimeText(appModel.featuredAppPlayTime))
+                        color: "#CBCFD6"
+                        font.pixelSize: 17
+                        elide: Text.ElideRight
+                    }
+
+                    Item {
+                        width: 1
+                        height: compact ? 4 : 12
+                    }
+
+                    Row {
+                        spacing: 12
+
+                        PillButton {
+                            id: playButton
+                            primary: true
+                            icon.source: "qrc:/res/play_arrow_FILL1_wght700_GRAD200_opsz48.svg"
+                            text: appModel.featuredAppRunning ? qsTr("Resume") : qsTr("Play")
+                            onClicked: launchOrResumeApp(appModel.featuredAppId, appModel.featuredAppName, true)
+
+                            Keys.onUpPressed: settingsButton.forceActiveFocus(Qt.TabFocus)
+                            Keys.onDownPressed: focusSortButtons()
+                            Keys.onRightPressed: {
+                                if (quitButton.visible) {
+                                    quitButton.forceActiveFocus(Qt.TabFocus)
+                                }
+                                else if (streamInfoButton.visible) {
+                                    streamInfoButton.forceActiveFocus(Qt.TabFocus)
+                                }
+                            }
+                        }
+
+                        PillButton {
+                            id: quitButton
+                            visible: appModel.featuredAppRunning
+                            fillColor: Qt.lighter(featuredPanel.color, 1.6)
+                            text: qsTr("Quit Game")
+                            onClicked: quitRunningGame()
+
+                            Keys.onUpPressed: settingsButton.forceActiveFocus(Qt.TabFocus)
+                            Keys.onDownPressed: focusSortButtons()
+                            Keys.onLeftPressed: playButton.forceActiveFocus(Qt.TabFocus)
+                            Keys.onRightPressed: {
+                                if (streamInfoButton.visible) {
+                                    streamInfoButton.forceActiveFocus(Qt.TabFocus)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Shows the current stream settings and leads to the settings page
+                AbstractButton {
+                    id: streamInfoButton
+                    visible: appGrid.width >= 1000
+                    anchors.right: parent.right
+                    anchors.rightMargin: 28
+                    anchors.verticalCenter: parent.verticalCenter
+                    activeFocusOnTab: true
+                    hoverEnabled: true
+                    padding: 16
+
+                    Accessible.name: qsTr("Settings")
+
+                    onClicked: settingsButton.activate()
+
+                    contentItem: Column {
+                        spacing: 2
+
+                        Label {
+                            text: qsTr("%1 × %2, %3 FPS").arg(StreamingPreferences.width)
+                                                         .arg(StreamingPreferences.height)
+                                                         .arg(StreamingPreferences.fps)
+                            font.pixelSize: 16
+                            font.weight: Font.DemiBold
+                        }
+
+                        Label {
+                            text: (StreamingPreferences.enableHdr ? qsTr("HDR on, %1 Mbps") : qsTr("HDR off, %1 Mbps"))
+                                      .arg(StreamingPreferences.bitrateKbps / 1000)
+                            color: "#CBCFD6"
+                            font.pixelSize: 14
+                        }
+                    }
+
+                    background: Rectangle {
+                        radius: 14
+                        color: Qt.lighter(featuredPanel.color, streamInfoButton.hovered ? 1.55 : 1.35)
+
+                        FocusRing {
+                            visible: streamInfoButton.visualFocus
+                        }
+                    }
+
+                    Keys.onReturnPressed: clicked()
+                    Keys.onEnterPressed: clicked()
+                    Keys.onUpPressed: settingsButton.forceActiveFocus(Qt.TabFocus)
+                    Keys.onDownPressed: focusSortButtons()
+                    Keys.onLeftPressed: (quitButton.visible ? quitButton : playButton).forceActiveFocus(Qt.TabFocus)
+                }
+            }
+
+            Item {
+                id: sortRow
+                visible: appGrid.count > 0
+                width: parent.width
+                height: sortGroup.height
+
+                Label {
+                    anchors.left: parent.left
+                    anchors.right: sortGroup.left
+                    anchors.rightMargin: 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("All games")
+                    font.pixelSize: 26
+                    font.weight: Font.Bold
+                    elide: Text.ElideRight
+                }
+
+                Rectangle {
+                    id: sortGroup
+                    anchors.right: parent.right
+                    width: sortButtons.width + 8
+                    height: sortButtons.height + 8
+                    radius: height / 2
+                    color: Theme.surface
+
+                    Row {
+                        id: sortButtons
+                        anchors.centerIn: parent
+                        spacing: 4
+
+                        Repeater {
+                            id: sortRepeater
+                            model: [
+                                { "text": qsTr("Recently played"), "mode": StreamingPreferences.ASM_RECENTLY_PLAYED },
+                                { "text": qsTr("Most played"), "mode": StreamingPreferences.ASM_MOST_PLAYED },
+                                { "text": qsTr("Name"), "mode": StreamingPreferences.ASM_NAME }
+                            ]
+
+                            SegmentButton {
+                                text: modelData.text
+                                selected: StreamingPreferences.appSortMode === modelData.mode
+
+                                onClicked: {
+                                    StreamingPreferences.appSortMode = modelData.mode
+                                    StreamingPreferences.save()
+                                }
+
+                                Keys.onLeftPressed: {
+                                    if (index > 0) {
+                                        sortRepeater.itemAt(index - 1).forceActiveFocus(Qt.TabFocus)
+                                    }
+                                }
+                                Keys.onRightPressed: {
+                                    if (index < sortRepeater.count - 1) {
+                                        sortRepeater.itemAt(index + 1).forceActiveFocus(Qt.TabFocus)
+                                    }
+                                }
+                                Keys.onUpPressed: {
+                                    if (featuredPanel.visible) {
+                                        playButton.forceActiveFocus(Qt.TabFocus)
+                                    }
+                                    else {
+                                        settingsButton.forceActiveFocus(Qt.TabFocus)
+                                    }
+                                }
+                                Keys.onDownPressed: appGrid.focusCurrentItem()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     delegate: NavigableItemDelegate {
-        width: 220; height: 287;
+        id: appDelegate
+        width: appGrid.cellWidth
+        height: appGrid.cellHeight
+        padding: 0
         grid: appGrid
 
         property alias appContextMenu: appContextMenuLoader.item
-        property alias appNameText: appNameTextLoader.item
+        readonly property int appId: model.appid
+        readonly property string appName: model.name
 
-        // Dim the app if it's hidden
-        opacity: model.hidden ? 0.4 : 1.0
+        Accessible.name: model.name
 
-        Image {
-            // Nearly all of Nvidia's official box art does not match the dimensions of placeholder
-            // images, however the one known exception is Overcooked. Therefore, we only execute
-            // the GFE placeholder image size checks for app collector apps (manually added GFE
-            // apps and non-Nvidia hosts like Sunshine), since officially supported GFE games
-            // always have box art. Our own no_app_image.png fallback is always a placeholder.
-            property bool isPlaceholder:
-                (sourceSize.width === 200 && sourceSize.height === 266) || // Our no_app_image.png
-                (model.appCollectorGame &&
-                 ((sourceSize.width === 130 && sourceSize.height === 180) || // GFE 2.0 placeholder image
-                  (sourceSize.width === 628 && sourceSize.height === 888)))  // GFE 3.0 placeholder image
+        // The card itself shows the focus and hover states
+        background: Item {}
 
+        CoverArt {
             id: appIcon
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: 10
+            x: appGrid.cardSpacing / 2
+            y: 4
+            width: appGrid.cardWidth
+            height: Math.round(width * 4 / 3)
             source: model.boxart
+            name: model.name
+            appCollectorGame: model.appCollectorGame
 
-            onSourceSizeChanged: {
-                width = 200
-                height = 267
-            }
-
-            // Display a tooltip with the full name if it's truncated
-            ToolTip.text: model.name
-            ToolTip.delay: 1000
-            ToolTip.timeout: 5000
-            ToolTip.visible: (parent.hovered || parent.highlighted) && (!appNameText || appNameText.truncated)
+            // Dim the app if it's hidden
+            artOpacity: model.hidden ? 0.4 : 1.0
         }
 
-        Loader {
-            active: model.running
-            asynchronous: true
+        Rectangle {
             anchors.fill: appIcon
+            radius: Theme.coverRadius
+            color: "white"
+            opacity: appDelegate.down ? 0.16 : appDelegate.hovered ? 0.08 : 0
+        }
 
-            sourceComponent: Item {
-                RoundButton {
-                    // Don't steal focus from the toolbar buttons
-                    focusPolicy: Qt.NoFocus
+        Rectangle {
+            visible: model.running
+            anchors.left: appIcon.left
+            anchors.top: appIcon.top
+            anchors.margins: 10
+            width: runningLabel.implicitWidth + 20
+            height: 28
+            radius: 14
+            color: Theme.accent
 
-                    anchors.horizontalCenterOffset: appIcon.isPlaceholder ? -47 : 0
-                    anchors.verticalCenterOffset: appIcon.isPlaceholder ? -75 : -60
-                    anchors.centerIn: parent
-                    implicitWidth: 85
-                    implicitHeight: 85
-
-                    icon.source: "qrc:/res/play_arrow_FILL1_wght700_GRAD200_opsz48.svg"
-                    icon.width: 75
-                    icon.height: 75
-
-                    onClicked: {
-                        launchOrResumeSelectedApp(true)
-                    }
-
-                    ToolTip.text: qsTr("Resume Game")
-                    ToolTip.delay: 1000
-                    ToolTip.timeout: 3000
-                    ToolTip.visible: hovered
-
-                    Material.background: "#D0808080"
-                }
-
-                RoundButton {
-                    // Don't steal focus from the toolbar buttons
-                    focusPolicy: Qt.NoFocus
-
-                    anchors.horizontalCenterOffset: appIcon.isPlaceholder ? 47 : 0
-                    anchors.verticalCenterOffset: appIcon.isPlaceholder ? -75 : 60
-                    anchors.centerIn: parent
-                    implicitWidth: 85
-                    implicitHeight: 85
-
-                    icon.source: "qrc:/res/stop_FILL1_wght700_GRAD200_opsz48.svg"
-                    icon.width: 75
-                    icon.height: 75
-
-                    onClicked: {
-                        doQuitGame()
-                    }
-
-                    ToolTip.text: qsTr("Quit Game")
-                    ToolTip.delay: 1000
-                    ToolTip.timeout: 3000
-                    ToolTip.visible: hovered
-
-                    Material.background: "#D0808080"
-                }
+            Label {
+                id: runningLabel
+                anchors.centerIn: parent
+                text: qsTr("Running")
+                color: Theme.accentText
+                font.pixelSize: 14
+                font.weight: Font.Bold
             }
         }
 
-        Loader {
-            id: appNameTextLoader
-            active: appIcon.isPlaceholder
+        FocusRing {
+            visible: appDelegate.highlighted
+            anchors.fill: appIcon
+            parentRadius: Theme.coverRadius
+        }
 
-            // This loader is not asynchronous to avoid noticeable differences
-            // in the time in which the text loads for each game.
-
-            width: appIcon.width
-            height: model.running ? 175 : appIcon.height
-
+        Label {
+            id: appNameText
             anchors.left: appIcon.left
             anchors.right: appIcon.right
-            anchors.bottom: appIcon.bottom
-
-            sourceComponent: Label {
-                id: appNameText
-                text: model.name
-                textFormat: Text.PlainText
-                font.pointSize: 22
-                leftPadding: 20
-                rightPadding: 20
-                verticalAlignment: Text.AlignVCenter
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                elide: Text.ElideRight
-            }
+            anchors.top: appIcon.bottom
+            anchors.topMargin: 10
+            text: model.name
+            textFormat: Text.PlainText
+            color: model.hidden ? Theme.mutedText : Theme.text
+            font.pixelSize: 16
+            font.weight: Font.DemiBold
+            elide: Text.ElideRight
         }
 
-        function launchOrResumeSelectedApp(quitExistingApp)
-        {
-            if (appGrid.StackView.status !== StackView.Active) {
-                return
-            }
-
-            var runningId = appModel.getRunningAppId()
-            if (runningId !== 0 && runningId !== model.appid) {
-                if (quitExistingApp) {
-                    quitAppDialog.appName = appModel.getRunningAppName()
-                    quitAppDialog.segueToStream = true
-                    quitAppDialog.nextAppName = model.name
-                    quitAppDialog.nextAppId = model.appid
-                    quitAppDialog.open()
-                }
-
-                return
-            }
-
-            var component = Qt.createComponent("StreamSegue.qml")
-            stackView.push(component, {
-                               "appName": model.name,
-                               "session": appModel.createSessionForApp(model.appid),
-                               "isResume": runningId === model.appid
-                           })
+        Label {
+            anchors.left: appIcon.left
+            anchors.right: appIcon.right
+            anchors.top: appNameText.bottom
+            anchors.topMargin: 2
+            text: model.lastPlayed > 0 && StreamingPreferences.appSortMode === StreamingPreferences.ASM_MOST_PLAYED ?
+                      Theme.playTimeText(model.playTime) : Theme.lastPlayedText(model.lastPlayed)
+            color: Theme.mutedText
+            font.pixelSize: 14
+            elide: Text.ElideRight
         }
+
+        // Display a tooltip with the full name if it's truncated
+        ToolTip.text: model.name
+        ToolTip.delay: 1000
+        ToolTip.timeout: 5000
+        ToolTip.visible: (hovered || highlighted) && appNameText.truncated
 
         onClicked: {
-            // Only allow clicking on the box art for non-running games.
-            // For running games, buttons will appear to resume or quit which
-            // will handle starting the game and clicks on the box art will
-            // be ignored.
-            if (!model.running) {
-                launchOrResumeSelectedApp(true)
+            if (model.running) {
+                // Let the user choose between resuming and quitting. We use open()
+                // instead of popup(), because this may be keyboard/gamepad driven.
+                appContextMenu.open()
+            }
+            else {
+                launchOrResumeApp(model.appid, model.name, true)
             }
         }
 
@@ -253,41 +522,9 @@ CenteredGridView {
             }
         }
 
-        Keys.onReturnPressed: {
-            // Open the app context menu if activated via the gamepad or keyboard
-            // for running games. If the game isn't running, the above onClicked
-            // method will handle the launch.
-            if (model.running) {
-                // This will be keyboard/gamepad driven so use
-                // open() instead of popup()
-                appContextMenu.open()
-            }
-        }
-
-        Keys.onEnterPressed: {
-            // Open the app context menu if activated via the gamepad or keyboard
-            // for running games. If the game isn't running, the above onClicked
-            // method will handle the launch.
-            if (model.running) {
-                // This will be keyboard/gamepad driven so use
-                // open() instead of popup()
-                appContextMenu.open()
-            }
-        }
-
         Keys.onMenuPressed: {
             // This will be keyboard/gamepad driven so use open() instead of popup()
             appContextMenu.open()
-        }
-
-        function doQuitGame() {
-            if (appGrid.StackView.status !== StackView.Active) {
-                return
-            }
-
-            quitAppDialog.appName = appModel.getRunningAppName()
-            quitAppDialog.segueToStream = false
-            quitAppDialog.open()
         }
 
         Loader {
@@ -298,11 +535,11 @@ CenteredGridView {
                 initiator: appContextMenuLoader.parent
                 NavigableMenuItem {
                     text: model.running ? qsTr("Resume Game") : qsTr("Launch Game")
-                    onTriggered: launchOrResumeSelectedApp(true)
+                    onTriggered: launchOrResumeApp(model.appid, model.name, true)
                 }
                 NavigableMenuItem {
                     text: qsTr("Quit Game")
-                    onTriggered: doQuitGame()
+                    onTriggered: quitRunningGame()
                     visible: model.running
                 }
                 NavigableMenuItem {
@@ -333,17 +570,14 @@ CenteredGridView {
         }
     }
 
-    Row {
+    Label {
         anchors.centerIn: parent
-        spacing: 5
+        width: Math.min(parent.width - 80, 640)
         visible: appGrid.count === 0
-
-        Label {
-            text: qsTr("This computer doesn't seem to have any applications or some applications are hidden")
-            font.pointSize: 20
-            verticalAlignment: Text.AlignVCenter
-            wrapMode: Text.Wrap
-        }
+        text: qsTr("This computer doesn't seem to have any applications or some applications are hidden")
+        font.pixelSize: 20
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.Wrap
     }
 
     NavigableMessageDialog {
@@ -357,7 +591,10 @@ CenteredGridView {
 
         function quitApp() {
             var component = Qt.createComponent("QuitSegue.qml")
-            var params = {"appName": appName, "quitRunningAppFn": function() { appModel.quitRunningApp() }}
+            var params = {"appName": appName,
+                          "boxArt": appModel.getBoxArt(appModel.getRunningAppId()),
+                          "tint": appModel.getBoxArtTint(appModel.getBoxArt(appModel.getRunningAppId())),
+                          "quitRunningAppFn": function() { appModel.quitRunningApp() }}
             if (segueToStream) {
                 var nextSession = appModel.createSessionForApp(nextAppId)
                 if (nextSession !== null) {
@@ -365,6 +602,8 @@ CenteredGridView {
                     // successfully quitting the old app.
                     params.nextAppName = nextAppName
                     params.nextSession = nextSession
+                    params.nextBoxArt = appModel.getBoxArt(nextAppId)
+                    params.nextTint = appModel.getBoxArtTint(params.nextBoxArt)
                 }
                 else {
                     params.nextAppName = null
@@ -376,6 +615,7 @@ CenteredGridView {
                 params.nextSession = null
             }
 
+            returningFromStream = segueToStream
             stackView.push(component, params)
         }
 

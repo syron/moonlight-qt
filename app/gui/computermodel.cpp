@@ -1,7 +1,10 @@
 #include "computermodel.h"
+#include "backend/playhistory.h"
 
 #include <QRunnable>
 #include <QThreadPool>
+
+#include <utility>
 
 ComputerModel::ComputerModel(QObject* object)
     : QAbstractListModel(object) {}
@@ -85,6 +88,27 @@ QVariant ComputerModel::data(const QModelIndex& index, int role) const
     }
     case UuidRole:
         return computer->uuid;
+    case RunningAppNameRole:
+        for (const NvApp& app : std::as_const(computer->appList)) {
+            if (computer->currentGameId != 0 && app.id == computer->currentGameId) {
+                return app.name;
+            }
+        }
+        return QString();
+    case LastPlayedAppNameRole:
+    case LastPlayedRole: {
+        const QHash<QString, PlayHistory::Entry> history = PlayHistory::load(computer->uuid);
+        QString lastPlayedAppName;
+        qint64 lastPlayedMs = 0;
+        for (const NvApp& app : std::as_const(computer->appList)) {
+            const qint64 appLastPlayedMs = history.value(PlayHistory::keyForApp(app.name)).lastPlayedMs;
+            if (!app.hidden && appLastPlayedMs > lastPlayedMs) {
+                lastPlayedAppName = app.name;
+                lastPlayedMs = appLastPlayedMs;
+            }
+        }
+        return role == LastPlayedRole ? QVariant(lastPlayedMs) : QVariant(lastPlayedAppName);
+    }
     default:
         return QVariant();
     }
@@ -114,6 +138,9 @@ QHash<int, QByteArray> ComputerModel::roleNames() const
     names[ServerSupportedRole] = "serverSupported";
     names[DetailsRole] = "details";
     names[UuidRole] = "uuid";
+    names[RunningAppNameRole] = "runningAppName";
+    names[LastPlayedAppNameRole] = "lastPlayedAppName";
+    names[LastPlayedRole] = "lastPlayed";
 
     return names;
 }
@@ -136,6 +163,15 @@ Session* ComputerModel::createSessionForCurrentGame(int computerIndex)
     // We have a current running app but it's not in our app list
     Q_ASSERT(false);
     return nullptr;
+}
+
+void ComputerModel::reloadPlayHistory()
+{
+    if (!m_Computers.isEmpty()) {
+        emit dataChanged(createIndex(0, 0),
+                         createIndex(m_Computers.count() - 1, 0),
+                         QVector<int>() << LastPlayedAppNameRole << LastPlayedRole);
+    }
 }
 
 void ComputerModel::deleteComputer(QString uuid)

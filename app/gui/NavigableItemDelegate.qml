@@ -4,29 +4,37 @@ import QtQuick.Controls 2.2
 ItemDelegate {
     property GridView grid
 
-    highlighted: grid.activeFocus && grid.currentItem === this
+    // The grid's first item has focus before the user has selected anything, and the
+    // controls above the grid can have focus too, so we have to check both of these.
+    readonly property bool isCurrent: grid.currentItem === this
+    highlighted: activeFocus && isCurrent
 
     Keys.onLeftPressed: {
-        grid.moveCurrentIndexLeft()
+        isCurrent ? grid.moveCurrentIndexLeft() : grid.focusFirstControl()
     }
     Keys.onRightPressed: {
-        grid.moveCurrentIndexRight()
+        isCurrent ? grid.moveCurrentIndexRight() : grid.focusFirstControl()
     }
     Keys.onDownPressed: {
-        grid.moveCurrentIndexDown()
+        isCurrent ? grid.moveCurrentIndexDown() : grid.focusFirstControl()
     }
     Keys.onUpPressed: {
+        if (!isCurrent) {
+            grid.focusFirstControl()
+            return
+        }
+
         grid.moveCurrentIndexUp()
 
-        // If we've reached the top of the grid, move focus to the toolbar
-        if (grid.currentItem === this) {
-            nextItemInFocusChain(false).forceActiveFocus(Qt.TabFocus)
+        // If we've reached the top of the grid, move focus to the controls above it
+        if (grid.currentItem === this && !grid.focusHeader()) {
+            settingsButton.forceActiveFocus(Qt.TabFocus)
         }
     }
     Keys.onReturnPressed: {
-        clicked()
+        isCurrent ? clicked() : grid.focusFirstControl()
     }
     Keys.onEnterPressed: {
-        clicked()
+        isCurrent ? clicked() : grid.focusFirstControl()
     }
 }

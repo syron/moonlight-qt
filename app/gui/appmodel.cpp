@@ -2,6 +2,8 @@
 
 #include "settings/streamingpreferences.h"
 
+#include <QImageReader>
+
 #include <algorithm>
 #include <utility>
 
@@ -123,6 +125,10 @@ QVariant AppModel::data(const QModelIndex &index, int role) const
         return app.directLaunch;
     case AppCollectorGameRole:
         return app.isAppCollectorGame;
+    case LastPlayedRole:
+        return historyForApp(app).lastPlayedMs;
+    case PlayTimeRole:
+        return historyForApp(app).playTimeSecs;
     default:
         return QVariant();
     }
@@ -139,6 +145,8 @@ QHash<int, QByteArray> AppModel::roleNames() const
     names[AppIdRole] = "appid";
     names[DirectLaunchRole] = "directLaunch";
     names[AppCollectorGameRole] = "appCollectorGame";
+    names[LastPlayedRole] = "lastPlayed";
+    names[PlayTimeRole] = "playTime";
 
     return names;
 }
@@ -184,20 +192,98 @@ void AppModel::sortApps(QVector<NvApp>& appList) const
     {
     case StreamingPreferences::ASM_RECENTLY_PLAYED:
         std::stable_sort(appList.begin(), appList.end(), [this](const NvApp& app1, const NvApp& app2) {
-            return m_PlayHistory.value(PlayHistory::keyForApp(app1.name)).lastPlayedMs >
-                    m_PlayHistory.value(PlayHistory::keyForApp(app2.name)).lastPlayedMs;
+            return historyForApp(app1).lastPlayedMs >
+                    historyForApp(app2).lastPlayedMs;
         });
         break;
     case StreamingPreferences::ASM_MOST_PLAYED:
         std::stable_sort(appList.begin(), appList.end(), [this](const NvApp& app1, const NvApp& app2) {
-            return m_PlayHistory.value(PlayHistory::keyForApp(app1.name)).playTimeSecs >
-                    m_PlayHistory.value(PlayHistory::keyForApp(app2.name)).playTimeSecs;
+            return historyForApp(app1).playTimeSecs >
+                    historyForApp(app2).playTimeSecs;
         });
         break;
     case StreamingPreferences::ASM_NAME:
     default:
         break;
     }
+}
+
+PlayHistory::Entry AppModel::historyForApp(const NvApp& app) const
+{
+    return m_PlayHistory.value(PlayHistory::keyForApp(app.name));
+}
+
+NvApp AppModel::featuredApp() const
+{
+    NvApp mostRecentApp;
+    qint64 mostRecentMs = 0;
+
+    for (const NvApp& app : m_AllApps) {
+        if (m_CurrentGameId != 0 && app.id == m_CurrentGameId) {
+            return app;
+        }
+
+        const qint64 lastPlayedMs = historyForApp(app).lastPlayedMs;
+        if (lastPlayedMs > mostRecentMs && (m_ShowHiddenGames || !app.hidden)) {
+            mostRecentApp = app;
+            mostRecentMs = lastPlayedMs;
+        }
+    }
+
+    return mostRecentApp;
+}
+
+QUrl AppModel::getBoxArt(int appId)
+{
+    for (const NvApp& candidate : std::as_const(m_AllApps)) {
+        if (candidate.id == appId) {
+            NvApp app = candidate;
+            return m_BoxArtManager.loadBoxArt(m_Computer, app);
+        }
+    }
+
+    return QUrl();
+}
+
+QColor AppModel::getBoxArtTint(const QUrl& boxArt)
+{
+    auto it = m_BoxArtTints.constFind(boxArt);
+    if (it != m_BoxArtTints.constEnd()) {
+        return *it;
+    }
+
+    // Default to the surface color from Theme.qml
+    QColor tint(0x1A, 0x1F, 0x27);
+
+    if (boxArt.isLocalFile()) {
+        QImageReader reader(boxArt.toLocalFile());
+        reader.setScaledSize(QSize(24, 32));
+        const QImage image = reader.read().convertToFormat(QImage::Format_RGB32);
+
+        // Weight pixels by their colorfulness, since a plain
+        // average turns most images into the same muddy gray.
+        qint64 r = 0, g = 0, b = 0, totalWeight = 0;
+        for (int y = 0; y < image.height(); y++) {
+            for (int x = 0; x < image.width(); x++) {
+                const QRgb pixel = image.pixel(x, y);
+                const int max = qMax(qRed(pixel), qMax(qGreen(pixel), qBlue(pixel)));
+                const int min = qMin(qRed(pixel), qMin(qGreen(pixel), qBlue(pixel)));
+                const int weight = max - min + 1;
+                r += qRed(pixel) * weight;
+                g += qGreen(pixel) * weight;
+                b += qBlue(pixel) * weight;
+                totalWeight += weight;
+            }
+        }
+
+        if (totalWeight > 0) {
+            const QColor average(int(r / totalWeight), int(g / totalWeight), int(b / totalWeight));
+            tint = QColor::fromHsv(average.hsvHue(), qMin(average.hsvSaturation(), 110), 52);
+        }
+    }
+
+    m_BoxArtTints.insert(boxArt, tint);
+    return tint;
 }
 
 void AppModel::handleSortModeChanged()
@@ -230,6 +316,13 @@ void AppModel::reloadPlayHistory()
 
     m_PlayHistory = PlayHistory::load(m_Computer->uuid);
     handleSortModeChanged();
+
+    if (!m_VisibleApps.isEmpty()) {
+        emit dataChanged(createIndex(0, 0),
+                         createIndex(m_VisibleApps.count() - 1, 0),
+                         QVector<int>() << LastPlayedRole << PlayTimeRole);
+    }
+    emit featuredAppChanged();
 }
 
 void AppModel::updateAppList(QVector<NvApp> newList)
@@ -286,6 +379,8 @@ void AppModel::updateAppList(QVector<NvApp> newList)
     }
 
     Q_ASSERT(newVisibleList == m_VisibleApps);
+
+    emit featuredAppChanged();
 }
 
 void AppModel::setAppHidden(int appIndex, bool hidden)
@@ -393,6 +488,8 @@ void AppModel::handleComputerStateChanged(QSharedPointer<NvComputer> computer)
                 }
             }
         }
+
+        emit featuredAppChanged();
     }
 }
 
@@ -407,6 +504,8 @@ void AppModel::handleBoxArtLoaded(QSharedPointer<NvComputer> computer, NvApp app
             break;
         }
     }
+
+    emit featuredAppChanged();
 
     // Make sure we're not delivering a callback to an app that's already been removed
     if (index >= 0) {

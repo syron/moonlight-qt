@@ -9,6 +9,7 @@ import AutoUpdateChecker 1.0
 import StreamingPreferences 1.0
 import SystemProperties 1.0
 import SdlGamepadKeyNavigation 1.0
+import Theme 1.0
 
 ApplicationWindow {
     property bool pollingActive: false
@@ -20,17 +21,15 @@ ApplicationWindow {
 
     id: window
     width: 1280
-    height: 600
+    height: 800
+    minimumWidth: 480
+    minimumHeight: 360
+    color: Theme.background
+
+    Material.background: Theme.background
 
     // This function runs prior to creation of the initial StackView item
     function doEarlyInit() {
-        // Override the background color to Material 2 colors for Qt 6.5+
-        // in order to improve contrast between GFE's placeholder box art
-        // and the background of the app grid.
-        if (SystemProperties.usesMaterial3Theme) {
-            Material.background = "#303030"
-        }
-
         SdlGamepadKeyNavigation.enable()
     }
 
@@ -237,6 +236,17 @@ ApplicationWindow {
         SdlGamepadKeyNavigation.notifyWindowFocus(visible && active)
     }
 
+    // Moves focus from the toolbar to the page below it
+    function focusCurrentPage()
+    {
+        if (stackView.currentItem.focusFirstControl) {
+            stackView.currentItem.focusFirstControl()
+        }
+        else {
+            stackView.currentItem.forceActiveFocus(Qt.TabFocus)
+        }
+    }
+
     function navigateTo(url, objectType)
     {
         if (stackView.busy) {
@@ -257,28 +267,25 @@ ApplicationWindow {
         }
     }
 
+    Shortcut {
+        id: newPcShortcut
+        enabled: stackView.currentItem instanceof PcView
+        sequence: StandardKey.New
+        onActivated: addPcDialog.open()
+    }
+
     header: ToolBar {
         id: toolBar
-        height: 60
-        anchors.topMargin: 5
-        anchors.bottomMargin: 5
+        height: 72
 
-        Label {
-            id: titleLabel
-            visible: toolBar.width > 700
-            anchors.fill: parent
-            text: stackView.currentItem.objectName
-            textFormat: Text.PlainText
-            font.pointSize: 20
-            elide: Label.ElideRight
-            horizontalAlignment: Qt.AlignHCenter
-            verticalAlignment: Qt.AlignVCenter
+        background: Rectangle {
+            color: Theme.background
         }
 
         RowLayout {
-            spacing: 10
-            anchors.leftMargin: 10
-            anchors.rightMargin: 10
+            spacing: 12
+            anchors.leftMargin: toolBar.width < 700 ? 20 : 40
+            anchors.rightMargin: anchors.leftMargin
             anchors.fill: parent
 
             NavigableToolButton {
@@ -287,35 +294,40 @@ ApplicationWindow {
 
                 iconSource: "qrc:/res/arrow_left.svg"
 
+                Accessible.name: qsTr("Back")
+
                 onClicked: goBack()
 
                 Keys.onDownPressed: {
-                    stackView.currentItem.forceActiveFocus(Qt.TabFocus)
+                    focusCurrentPage()
                 }
             }
 
-            // This label will appear when the window gets too small and
-            // we need to ensure the toolbar controls don't collide
+            Image {
+                visible: stackView.depth === 1
+                source: "qrc:/res/moonlight.svg"
+                sourceSize {
+                    width: 32
+                    height: 32
+                }
+            }
+
             Label {
-                id: titleRowLabel
-                font.pointSize: titleLabel.font.pointSize
+                text: stackView.depth > 1 && stackView.currentItem ? stackView.currentItem.objectName : "Moonlight"
+                textFormat: Text.PlainText
+                font.pixelSize: 22
+                font.weight: Font.Bold
                 elide: Label.ElideRight
-                horizontalAlignment: Qt.AlignHCenter
                 verticalAlignment: Qt.AlignVCenter
                 Layout.fillWidth: true
-                textFormat: Text.PlainText
-
-                // We need this label to always be visible so it can occupy
-                // the remaining space in the RowLayout. To "hide" it, we
-                // just set the text to empty string.
-                text: !titleLabel.visible ? stackView.currentItem.objectName : ""
             }
 
             Label {
                 id: versionLabel
                 visible: stackView.currentItem instanceof SettingsView
                 text: qsTr("Version %1").arg(SystemProperties.versionString)
-                font.pointSize: 12
+                font.pixelSize: 15
+                color: Theme.mutedText
                 horizontalAlignment: Qt.AlignRight
                 verticalAlignment: Qt.AlignVCenter
             }
@@ -336,71 +348,7 @@ ApplicationWindow {
                 onClicked: Qt.openUrlExternally("https://moonlight-stream.org/discord");
 
                 Keys.onDownPressed: {
-                    stackView.currentItem.forceActiveFocus(Qt.TabFocus)
-                }
-            }
-
-            NavigableToolButton {
-                id: addPcButton
-                visible: stackView.currentItem instanceof PcView
-
-                iconSource:  "qrc:/res/ic_add_to_queue_white_48px.svg"
-
-                ToolTip.delay: 1000
-                ToolTip.timeout: 3000
-                ToolTip.visible: hovered
-                ToolTip.text: qsTr("Add PC manually") + (newPcShortcut.nativeText ? (" ("+newPcShortcut.nativeText+")") : "")
-
-                Shortcut {
-                    id: newPcShortcut
-                    enabled: addPcButton.visible && addPcButton.enabled
-                    sequence: StandardKey.New
-                    onActivated: addPcButton.activate()
-                }
-
-                onClicked: {
-                    addPcDialog.open()
-                }
-
-                Keys.onDownPressed: {
-                    stackView.currentItem.forceActiveFocus(Qt.TabFocus)
-                }
-            }
-
-            NavigableToolButton {
-                id: sortButton
-                visible: stackView.currentItem instanceof AppView
-
-                iconSource: "qrc:/res/sort.svg"
-
-                ToolTip.delay: 1000
-                ToolTip.timeout: 3000
-                ToolTip.visible: hovered && !sortMenu.visible
-                ToolTip.text: qsTr("Sort games")
-
-                onClicked: sortMenu.open()
-
-                Keys.onDownPressed: {
-                    stackView.currentItem.forceActiveFocus(Qt.TabFocus)
-                }
-
-                NavigableMenu {
-                    id: sortMenu
-                    y: sortButton.height
-                    initiator: sortButton
-
-                    AppSortMenuItem {
-                        text: qsTr("Name")
-                        sortMode: StreamingPreferences.ASM_NAME
-                    }
-                    AppSortMenuItem {
-                        text: qsTr("Recently played")
-                        sortMode: StreamingPreferences.ASM_RECENTLY_PLAYED
-                    }
-                    AppSortMenuItem {
-                        text: qsTr("Most played")
-                        sortMode: StreamingPreferences.ASM_MOST_PLAYED
-                    }
+                    focusCurrentPage()
                 }
             }
 
@@ -438,7 +386,7 @@ ApplicationWindow {
                 }
 
                 Keys.onDownPressed: {
-                    stackView.currentItem.forceActiveFocus(Qt.TabFocus)
+                    focusCurrentPage()
                 }
             }
 
@@ -464,7 +412,7 @@ ApplicationWindow {
                 onClicked: Qt.openUrlExternally("https://github.com/moonlight-stream/moonlight-docs/wiki/Setup-Guide");
 
                 Keys.onDownPressed: {
-                    stackView.currentItem.forceActiveFocus(Qt.TabFocus)
+                    focusCurrentPage()
                 }
             }
 
@@ -482,7 +430,7 @@ ApplicationWindow {
                 onClicked: navigateTo("qrc:/gui/GamepadMapper.qml", GamepadMapper)
 
                 Keys.onDownPressed: {
-                    stackView.currentItem.forceActiveFocus(Qt.TabFocus)
+                    focusCurrentPage()
                 }
             }
 
@@ -494,7 +442,7 @@ ApplicationWindow {
                 onClicked: navigateTo("qrc:/gui/SettingsView.qml", SettingsView)
 
                 Keys.onDownPressed: {
-                    stackView.currentItem.forceActiveFocus(Qt.TabFocus)
+                    focusCurrentPage()
                 }
 
                 Shortcut {

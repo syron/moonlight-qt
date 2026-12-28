@@ -20,7 +20,10 @@ class ComputerModel : public QAbstractListModel
         StatusUnknownRole,
         ServerSupportedRole,
         DetailsRole,
-        UuidRole
+        UuidRole,
+        RunningAppNameRole,
+        LastPlayedAppNameRole,
+        LastPlayedRole
     };
 
 public:
@@ -48,6 +51,9 @@ public:
     Q_INVOKABLE void renameComputer(QString uuid, QString name);
 
     Q_INVOKABLE Session* createSessionForCurrentGame(int computerIndex);
+
+    // Picks up sessions that were streamed since the history was last loaded
+    Q_INVOKABLE void reloadPlayHistory();
 
 signals:
     void pairingCompleted(QVariant error);
