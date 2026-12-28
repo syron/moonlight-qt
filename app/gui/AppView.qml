@@ -35,6 +35,9 @@ CenteredGridView {
     StackView.onActivated: {
         appModel.computerLost.connect(computerLost)
 
+        // We may be returning from a streaming session
+        appModel.reloadPlayHistory()
+
         // Highlight the first item if a gamepad is connected
         if (currentIndex === -1 && SdlGamepadKeyNavigation.getConnectedGamepads() > 0) {
             currentIndex = 0
