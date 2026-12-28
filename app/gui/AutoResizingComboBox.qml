@@ -3,12 +3,29 @@ import QtQuick.Controls 2.2
 
 import SdlGamepadKeyNavigation 1.0
 import SystemProperties 1.0
+import Theme 1.0
 
 // https://stackoverflow.com/questions/45029968/how-do-i-set-the-combobox-width-to-fit-the-largest-item
 ComboBox {
+    id: control
+
     property int textWidth
     property int desiredWidth : leftPadding + textWidth + indicator.width + rightPadding
     property int maximumWidth : parent.width
+
+    height: 44
+    font.pixelSize: 16
+    opacity: enabled ? 1.0 : 0.5
+
+    background: Rectangle {
+        radius: height / 2
+        color: control.hovered ? Qt.lighter(Theme.raised, 1.15) : Theme.raised
+
+        FocusRing {
+            gap: 0
+            visible: control.visualFocus
+        }
+    }
 
     implicitWidth: desiredWidth < maximumWidth ? desiredWidth : maximumWidth
 
@@ -40,10 +57,9 @@ ComboBox {
         // Switch to normal navigation for combo boxes
         SdlGamepadKeyNavigation.setUiNavMode(false)
 
-        // Override the popup color to improve contrast with the overridden
-        // Material 2 background color set in main.qml.
+        // Improve contrast with the background color set in main.qml
         if (SystemProperties.usesMaterial3Theme) {
-            popup.background.color = "#424242"
+            popup.background.color = Theme.raised
         }
     }
 

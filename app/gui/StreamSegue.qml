@@ -5,6 +5,7 @@ import QtQuick.Window 2.2
 import SdlGamepadKeyNavigation 1.0
 import Session 1.0
 import SystemProperties 1.0
+import Theme 1.0
 
 Item {
     property Session session
@@ -13,6 +14,10 @@ Item {
                                            qsTr("Starting %1...").arg(appName)
     property bool isResume : false
     property bool quitAfter : false
+
+    // Optional, since command line launches don't have these
+    property url boxArt
+    property color tint : Theme.background
 
     function stageStarting(stage)
     {
@@ -34,9 +39,7 @@ Item {
     {
         // Hide the UI contents so the user doesn't
         // see them briefly when we pop off the StackView
-        stageSpinner.visible = false
-        stageLabel.visible = false
-        hintText.visible = false
+        stageView.contentVisible = false
 
         // Hide the window now that streaming has begun. On macOS, a full-screen
         // window must leave its full-screen space first, so Session does it.
@@ -73,8 +76,9 @@ Item {
     {
         // Reuse this segue view so we stay alive until sessionFinished() fires
         stageText = qsTranslate("QuitSegue", "Quitting %1...").arg(appName)
-        stageSpinner.visible = true
-        stageLabel.visible = true
+        stageView.disconnectKeys = ""
+        stageView.spinning = true
+        stageView.contentVisible = true
 
         // Show the Qt window again to show quit status
         showWindow(restoreFocus)
@@ -171,11 +175,11 @@ Item {
 
         onLoaded: {
             // Set the hint text. We do this here rather than
-            // in the hintText control itself to synchronize
+            // in the StageView itself to synchronize
             // with Session.exec() which requires no concurrent
             // gamepad usage.
-            hintText.text = qsTr("Tip:") + " " + qsTr("Press %1 to disconnect your session").arg(SdlGamepadKeyNavigation.getConnectedGamepads() > 0 ?
-                                                  qsTr("Start+Select+L1+R1") : qsTr("Ctrl+Alt+Shift+Q"))
+            stageView.disconnectKeys = SdlGamepadKeyNavigation.getConnectedGamepads() > 0 ?
+                        qsTr("Start+Select+L1+R1") : qsTr("Ctrl+Alt+Shift+Q")
 
             // Stop GUI gamepad usage now
             SdlGamepadKeyNavigation.disable()
@@ -189,7 +193,7 @@ Item {
             // This spinner is shown only after session.initialize() has completed
             // to prevent active animations from running during decoder probing,
             // which causes re-entrant event loop livelocks with libdecor-gtk.
-            stageSpinner.visible = true
+            stageView.spinning = true
 
             // Don't wait unless we have toasts to display
             startSessionTimer.interval = 0
@@ -221,36 +225,13 @@ Item {
         sourceComponent: Item {}
     }
 
-    Row {
-        anchors.centerIn: parent
-        spacing: 5
-
-        BusyIndicator {
-            id: stageSpinner
-            running: visible
-            visible: false
-        }
-
-        Label {
-            id: stageLabel
-            height: stageSpinner.height
-            text: stageText
-            textFormat: Text.PlainText
-            font.pointSize: 20
-            verticalAlignment: Text.AlignVCenter
-
-            wrapMode: Text.Wrap
-        }
-    }
-
-    Label {
-        id: hintText
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 50
-        anchors.horizontalCenter: parent.horizontalCenter
-        font.pointSize: 18
-        verticalAlignment: Text.AlignVCenter
-
-        wrapMode: Text.Wrap
+    StageView {
+        id: stageView
+        anchors.fill: parent
+        color: tint
+        title: appName
+        stage: stageText
+        boxArt: parent.boxArt
+        spinning: false
     }
 }

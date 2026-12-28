@@ -7,28 +7,56 @@ import StreamingPreferences 1.0
 import ComputerManager 1.0
 import SdlGamepadKeyNavigation 1.0
 import SystemProperties 1.0
+import Theme 1.0
 
-Flickable {
+Item {
     id: settingsPage
     objectName: qsTr("Settings")
 
+    // Index into the categories below
+    property int category: 0
+
+    readonly property bool wide: width >= 860
+    readonly property int sidePadding: width < 700 ? 20 : 40
+
     signal languageChanged()
 
-    boundsBehavior: Flickable.OvershootBounds
+    onCategoryChanged: {
+        autoScrollAnimation.stop()
+        settingsFlickable.contentY = 0
+    }
 
-    contentWidth: settingsColumn1.width > settingsColumn2.width ? settingsColumn1.width : settingsColumn2.width
-    contentHeight: settingsColumn1.height > settingsColumn2.height ? settingsColumn1.height : settingsColumn2.height
+    Flow {
+        id: categoryList
+        x: sidePadding
+        y: 8
+        width: wide ? 230 : parent.width - 2 * sidePadding
+        spacing: 4
 
-    ScrollBar.vertical: ScrollBar {
-        anchors {
-            left: parent.right
-            leftMargin: -10
+        Repeater {
+            id: categoryRepeater
+            model: [qsTr("Video"), qsTr("Audio"), qsTr("Host PC"), qsTr("Interface"),
+                    qsTr("Mouse and keyboard"), qsTr("Gamepad"), qsTr("Advanced")]
+
+            SegmentButton {
+                width: wide ? categoryList.width : implicitWidth
+                height: 48
+                radius: 14
+                textAlignment: wide ? Text.AlignLeft : Text.AlignHCenter
+                text: modelData
+                selected: settingsPage.category === index
+                onClicked: settingsPage.category = index
+            }
         }
+    }
+
+    function focusFirstControl() {
+        categoryRepeater.itemAt(category).forceActiveFocus(Qt.TabFocus)
     }
 
     function isChildOfFlickable(item) {
         while (item) {
-            if (item.parent === contentItem) {
+            if (item.parent === settingsFlickable.contentItem) {
                 return true
             }
 
@@ -37,8 +65,10 @@ Flickable {
         return false
     }
 
-    NumberAnimation on contentY {
+    NumberAnimation {
         id: autoScrollAnimation
+        target: settingsFlickable
+        property: "contentY"
         duration: 100
     }
 
@@ -51,7 +81,9 @@ Flickable {
             }
 
             // Map the focus item's position into our content item's coordinate space
-            var pos = item.mapToItem(contentItem, 0, 0)
+            var pos = item.mapToItem(settingsFlickable.contentItem, 0, 0)
+            var contentY = settingsFlickable.contentY
+            var height = settingsFlickable.height
 
             // Ensure some extra space is visible around the element we're scrolling to
             var scrollMargin = height > 100 ? 50 : 0
@@ -63,7 +95,7 @@ Flickable {
             }
             else if (pos.y + item.height + scrollMargin > contentY + height) {
                 autoScrollAnimation.from = contentY
-                autoScrollAnimation.to = Math.max(0, Math.min(pos.y + item.height + scrollMargin - height, contentHeight - height))
+                autoScrollAnimation.to = Math.max(0, Math.min(pos.y + item.height + scrollMargin - height, settingsFlickable.contentHeight - height))
                 autoScrollAnimation.start()
             }
         }
@@ -76,7 +108,7 @@ Flickable {
 
         // Highlight the first item if a gamepad is connected
         if (SdlGamepadKeyNavigation.getConnectedGamepads() > 0) {
-            resolutionComboBox.forceActiveFocus(Qt.TabFocus)
+            focusFirstControl()
         }
     }
 
@@ -93,44 +125,36 @@ Flickable {
         StreamingPreferences.save()
     }
 
-    Column {
-        padding: 10
-        id: settingsColumn1
-        width: settingsPage.width / 2
-        spacing: 15
+    // All categories always exist, so controls can refer to each other. This means that
+    // controls must not depend on being visible when they load or save their preference.
+    Flickable {
+        id: settingsFlickable
+        x: wide ? categoryList.x + categoryList.width + 40 : 0
+        y: wide ? 0 : categoryList.y + categoryList.height + 12
+        width: parent.width - x
+        height: parent.height - y
+        clip: true
+        boundsBehavior: Flickable.OvershootBounds
+        contentWidth: width
+        contentHeight: settingsColumn.height + 48
 
-        GroupBox {
-            id: basicSettingsGroupBox
-            width: (parent.width - (parent.leftPadding + parent.rightPadding))
-            padding: 12
-            title: "<font color=\"skyblue\">" + qsTr("Basic Settings") + "</font>"
-            font.pointSize: 12
+        ScrollBar.vertical: ScrollBar {}
 
-            Column {
-                anchors.fill: parent
-                spacing: 5
+        Column {
+            id: settingsColumn
+            x: wide ? 4 : sidePadding
+            y: 8
+            width: Math.min(820, parent.width - x - sidePadding)
 
-                Label {
-                    width: parent.width
-                    id: resFPStitle
-                    text: qsTr("Resolution and FPS")
-                    font.pointSize: 12
-                    wrapMode: Text.Wrap
-                }
+            SettingsGroup {
+                id: basicSettingsGroup
+                visible: settingsPage.category === 0
 
-                Label {
-                    width: parent.width
-                    id: resFPSdesc
-                    text: qsTr("Setting values too high for your PC or network connection may cause lag, stuttering, or errors.")
-                    font.pointSize: 9
-                    wrapMode: Text.Wrap
-                }
-
-                Row {
-                    spacing: 5
-                    width: parent.width
+                SettingCard {
+                    label: qsTr("Resolution")
 
                     AutoResizingComboBox {
+                        anchors.right: parent.right
                         property int lastIndexValue
 
                         function addDetectedResolution(friendlyNamePrefix, rect) {
@@ -240,7 +264,7 @@ Flickable {
                         }
 
                         id: resolutionComboBox
-                        maximumWidth: parent.width / 2
+                        maximumWidth: parent.width
                         textRole: "text"
                         model: ListModel {
                             id: resolutionListModel
@@ -437,7 +461,13 @@ Flickable {
                         }
                     }
 
+                }
+
+                SettingCard {
+                    label: qsTr("Frame rate")
+
                     AutoResizingComboBox {
+                        anchors.right: parent.right
                         property int lastIndexValue
 
                         function updateBitrateForSelection() {
@@ -646,7 +676,7 @@ Flickable {
                         }
 
                         id: fpsComboBox
-                        maximumWidth: parent.width / 2
+                        maximumWidth: parent.width
                         textRole: "text"
                         // ::onActivated must be used, as it only listens for when the index is changed by a human
                         onActivated : {
@@ -660,194 +690,191 @@ Flickable {
                     }
                 }
 
-                Label {
+                Rectangle {
                     width: parent.width
-                    id: bitrateTitle
-                    text: qsTr("Video bitrate:")
-                    font.pointSize: 12
-                    wrapMode: Text.Wrap
-                }
+                    height: bitrateColumn.height + 32
+                    radius: 18
+                    color: Theme.surface
 
-                Label {
-                    width: parent.width
-                    id: bitrateDesc
-                    text: qsTr("Lower the bitrate on slower connections. Raise the bitrate to increase image quality.")
-                    font.pointSize: 9
-                    wrapMode: Text.Wrap
-                }
+                    Column {
+                        id: bitrateColumn
+                        x: 24
+                        y: 18
+                        width: parent.width - 48
+                        spacing: 4
 
-                Row {
-                    width: parent.width
-                    spacing: 5
-
-                    Slider {
-                        id: slider
-
-                        property int defaultBitrateKbps: Math.max(from, Math.min(StreamingPreferences.getDefaultBitrate(StreamingPreferences.width,
-                                                                                                                         StreamingPreferences.height,
-                                                                                                                         StreamingPreferences.fps,
-                                                                                                                         StreamingPreferences.enableYUV444),
-                                                                                 to))
-
-                        value: StreamingPreferences.bitrateKbps
-
-                        stepSize: 500
-                        from : 500
-                        to: StreamingPreferences.unlockBitrate ? 500000 : 150000
-
-                        snapMode: "SnapOnRelease"
-                        width: Math.min(bitrateDesc.implicitWidth, parent.width - (resetBitrateButton.visible ? resetBitrateButton.width + parent.spacing : 0))
-
-                        onValueChanged: {
-                            bitrateTitle.text = qsTr("Video bitrate: %1 Mbps").arg(value / 1000.0)
-                            StreamingPreferences.bitrateKbps = value
+                        Label {
+                            width: parent.width
+                            id: bitrateTitle
+                            text: qsTr("Video bitrate:")
+                            font.pixelSize: 17
+                            font.weight: Font.DemiBold
+                            wrapMode: Text.Wrap
                         }
 
-                        onMoved: {
-                            StreamingPreferences.autoAdjustBitrate = false
+                        Label {
+                            width: parent.width
+                            id: bitrateDesc
+                            text: qsTr("Lower the bitrate on slower connections. Raise the bitrate to increase image quality.")
+                            color: Theme.mutedText
+                            font.pixelSize: 15
+                            wrapMode: Text.Wrap
+                        }
+
+                        Row {
+                            width: parent.width
+                            spacing: 16
+
+                            Slider {
+                                id: slider
+
+                                property int defaultBitrateKbps: Math.max(from, Math.min(StreamingPreferences.getDefaultBitrate(StreamingPreferences.width,
+                                                                                                                                 StreamingPreferences.height,
+                                                                                                                                 StreamingPreferences.fps,
+                                                                                                                                 StreamingPreferences.enableYUV444),
+                                                                                         to))
+
+                                value: StreamingPreferences.bitrateKbps
+
+                                stepSize: 500
+                                from : 500
+                                to: StreamingPreferences.unlockBitrate ? 500000 : 150000
+
+                                snapMode: "SnapOnRelease"
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - (resetBitrateButton.visible ? resetBitrateButton.width + parent.spacing : 0)
+
+                                onValueChanged: {
+                                    bitrateTitle.text = qsTr("Video bitrate: %1 Mbps").arg(value / 1000.0)
+                                    StreamingPreferences.bitrateKbps = value
+                                }
+
+                                onMoved: {
+                                    StreamingPreferences.autoAdjustBitrate = false
+                                }
+
+                                Component.onCompleted: {
+                                    // Refresh the text after translations change
+                                    languageChanged.connect(valueChanged)
+                                }
+                            }
+
+                            PillButton {
+                                id: resetBitrateButton
+                                text: qsTr("Use Default (%1 Mbps)").arg(slider.defaultBitrateKbps / 1000.0)
+                                visible: !StreamingPreferences.autoAdjustBitrate || StreamingPreferences.bitrateKbps !== slider.defaultBitrateKbps
+                                onClicked: {
+                                    StreamingPreferences.bitrateKbps = slider.defaultBitrateKbps
+                                    StreamingPreferences.autoAdjustBitrate = true
+                                    slider.value = slider.defaultBitrateKbps
+                                }
+                            }
+                        }
+                    }
+                }
+
+                SettingCard {
+                    label: qsTr("Display mode")
+                    visible: SystemProperties.hasDesktopEnvironment
+
+                    AutoResizingComboBox {
+                        anchors.right: parent.right
+                        // This is used on initialization and upon retranslation
+                        function reinitialize() {
+                            if (!SystemProperties.hasDesktopEnvironment) {
+                                // Do nothing if the control won't even be visible
+                                return
+                            }
+
+                            windowModeListModel.clear()
+                            windowModeListModel.append({
+                                                           text: qsTr("Fullscreen"),
+                                                           val: StreamingPreferences.WM_FULLSCREEN
+                                                       })
+
+                            windowModeListModel.append({
+                                                           text: qsTr("Borderless windowed"),
+                                                           val: StreamingPreferences.WM_FULLSCREEN_DESKTOP
+                                                       })
+
+                            windowModeListModel.append({
+                                                           text: qsTr("Windowed"),
+                                                           val: StreamingPreferences.WM_WINDOWED
+                                                       })
+
+                            // Set the recommended option based on the OS
+                            for (var i = 0; i < windowModeListModel.count; i++) {
+                                var thisWm = windowModeListModel.get(i).val;
+                                if (thisWm === StreamingPreferences.recommendedFullScreenMode) {
+                                    windowModeListModel.get(i).text += " " + qsTr("(Recommended)")
+                                    windowModeListModel.move(i, 0, 1)
+                                    break
+                                }
+                            }
+
+                            currentIndex = 0
+
+                            // Set the current value based on the saved preferences
+                            var savedWm = StreamingPreferences.windowMode
+                            for (i = 0; i < windowModeListModel.count; i++) {
+                                 thisWm = windowModeListModel.get(i).val;
+                                 if (savedWm === thisWm) {
+                                     currentIndex = i
+                                     break
+                                 }
+                            }
+
+                            activated(currentIndex)
                         }
 
                         Component.onCompleted: {
-                            // Refresh the text after translations change
-                            languageChanged.connect(valueChanged)
-                        }
-                    }
-
-                    Button {
-                        id: resetBitrateButton
-                        text: qsTr("Use Default (%1 Mbps)").arg(slider.defaultBitrateKbps / 1000.0)
-                        visible: !StreamingPreferences.autoAdjustBitrate || StreamingPreferences.bitrateKbps !== slider.defaultBitrateKbps
-                        onClicked: {
-                            StreamingPreferences.bitrateKbps = slider.defaultBitrateKbps
-                            StreamingPreferences.autoAdjustBitrate = true
-                            slider.value = slider.defaultBitrateKbps
-                        }
-                    }
-                }
-
-                Label {
-                    width: parent.width
-                    id: windowModeTitle
-                    text: qsTr("Display mode")
-                    font.pointSize: 12
-                    wrapMode: Text.Wrap
-                    visible: SystemProperties.hasDesktopEnvironment
-                }
-
-                AutoResizingComboBox {
-                    // This is used on initialization and upon retranslation
-                    function reinitialize() {
-                        if (!visible) {
-                            // Do nothing if the control won't even be visible
-                            return
+                            reinitialize()
+                            languageChanged.connect(reinitialize)
                         }
 
-                        windowModeListModel.clear()
-                        windowModeListModel.append({
-                                                       text: qsTr("Fullscreen"),
-                                                       val: StreamingPreferences.WM_FULLSCREEN
-                                                   })
-
-                        windowModeListModel.append({
-                                                       text: qsTr("Borderless windowed"),
-                                                       val: StreamingPreferences.WM_FULLSCREEN_DESKTOP
-                                                   })
-
-                        windowModeListModel.append({
-                                                       text: qsTr("Windowed"),
-                                                       val: StreamingPreferences.WM_WINDOWED
-                                                   })
-
-                        // Set the recommended option based on the OS
-                        for (var i = 0; i < windowModeListModel.count; i++) {
-                            var thisWm = windowModeListModel.get(i).val;
-                            if (thisWm === StreamingPreferences.recommendedFullScreenMode) {
-                                windowModeListModel.get(i).text += " " + qsTr("(Recommended)")
-                                windowModeListModel.move(i, 0, 1)
-                                break
-                            }
-                        }
-
-                        currentIndex = 0
-
-                        // Set the current value based on the saved preferences
-                        var savedWm = StreamingPreferences.windowMode
-                        for (i = 0; i < windowModeListModel.count; i++) {
-                             thisWm = windowModeListModel.get(i).val;
-                             if (savedWm === thisWm) {
-                                 currentIndex = i
-                                 break
-                             }
-                        }
-
-                        activated(currentIndex)
-                    }
-
-                    Component.onCompleted: {
-                        reinitialize()
-                        languageChanged.connect(reinitialize)
-                    }
-
-                    id: windowModeComboBox
-                    visible: SystemProperties.hasDesktopEnvironment
-                    enabled: !SystemProperties.rendererAlwaysFullScreen
-                    hoverEnabled: true
-                    textRole: "text"
-                    model: ListModel {
-                        id: windowModeListModel
-                    }
-                    onActivated: {
-                        StreamingPreferences.windowMode = windowModeListModel.get(currentIndex).val
-                    }
-
-                    ToolTip.delay: 1000
-                    ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Fullscreen generally provides the best performance, but borderless windowed may work better with features like macOS Spaces, Alt+Tab, screenshot tools, on-screen overlays, etc.")
-                }
-
-                Row {
-                    spacing: 5
-                    width: parent.width
-
-                    CheckBox {
-                        id: vsyncCheck
+                        id: windowModeComboBox
+                        enabled: !SystemProperties.rendererAlwaysFullScreen
                         hoverEnabled: true
-                        text: qsTr("V-Sync")
-                        font.pointSize:  12
-                        checked: StreamingPreferences.enableVsync
-                        onCheckedChanged: {
-                            StreamingPreferences.enableVsync = checked
+                        textRole: "text"
+                        model: ListModel {
+                            id: windowModeListModel
+                        }
+                        onActivated: {
+                            StreamingPreferences.windowMode = windowModeListModel.get(currentIndex).val
                         }
 
                         ToolTip.delay: 1000
                         ToolTip.timeout: 5000
                         ToolTip.visible: hovered
-                        ToolTip.text: qsTr("Disabling V-Sync allows sub-frame rendering latency, but it can display visible tearing")
-                    }
-
-                    CheckBox {
-                        id: framePacingCheck
-                        hoverEnabled: true
-                        text: qsTr("Frame pacing")
-                        font.pointSize:  12
-                        enabled: StreamingPreferences.enableVsync
-                        checked: StreamingPreferences.enableVsync && StreamingPreferences.framePacing
-                        onCheckedChanged: {
-                            StreamingPreferences.framePacing = checked
-                        }
-                        ToolTip.delay: 1000
-                        ToolTip.timeout: 5000
-                        ToolTip.visible: hovered
-                        ToolTip.text: qsTr("Frame pacing reduces micro-stutter by delaying frames that come in too early")
+                        ToolTip.text: qsTr("Fullscreen generally provides the best performance, but borderless windowed may work better with features like macOS Spaces, Alt+Tab, screenshot tools, on-screen overlays, etc.")
                     }
                 }
 
-                CheckBox {
+                SettingSwitch {
+                    id: vsyncCheck
+                    text: qsTr("V-Sync")
+                    checked: StreamingPreferences.enableVsync
+                    onCheckedChanged: {
+                        StreamingPreferences.enableVsync = checked
+                    }
+
+                    help: qsTr("Disabling V-Sync allows sub-frame rendering latency, but it can display visible tearing")
+                }
+
+                SettingSwitch {
+                    id: framePacingCheck
+                    text: qsTr("Frame pacing")
+                    enabled: StreamingPreferences.enableVsync
+                    checked: StreamingPreferences.enableVsync && StreamingPreferences.framePacing
+                    onCheckedChanged: {
+                        StreamingPreferences.framePacing = checked
+                    }
+                    help: qsTr("Frame pacing reduces micro-stutter by delaying frames that come in too early")
+                }
+
+                SettingSwitch {
                     id: enableHdr
-                    width: parent.width
                     text: qsTr("Enable HDR")
-                    font.pointSize: 12
 
                     enabled: SystemProperties.supportsHdr
                     checked: enabled && StreamingPreferences.enableHdr
@@ -857,517 +884,415 @@ Flickable {
 
                     // Updating StreamingPreferences.videoCodecConfig is handled above
 
-                    ToolTip.delay: 1000
-                    ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
-                    ToolTip.text: enabled ?
+                    help: enabled ?
                                       qsTr("The stream will be HDR-capable, but some games may require an HDR monitor on your host PC to enable HDR mode.")
                                     :
                                       qsTr("HDR streaming is not supported on this PC.")
                 }
             }
-        }
 
-        GroupBox {
+            SettingsGroup {
+                id: audioSettingsGroup
+                visible: settingsPage.category === 1
 
-            id: audioSettingsGroupBox
-            width: (parent.width - (parent.leftPadding + parent.rightPadding))
-            padding: 12
-            title: "<font color=\"skyblue\">" + qsTr("Audio Settings") + "</font>"
-            font.pointSize: 12
+                SettingCard {
+                    label: qsTr("Audio configuration")
 
-            Column {
-                anchors.fill: parent
-                spacing: 5
+                    AutoResizingComboBox {
+                        anchors.right: parent.right
+                        // ignore setting the index at first, and actually set it when the component is loaded
+                        Component.onCompleted: {
+                            var saved_audio = StreamingPreferences.audioConfig
+                            currentIndex = 0
+                            for (var i = 0; i < audioListModel.count; i++) {
+                                var el_audio = audioListModel.get(i).val;
+                                if (saved_audio === el_audio) {
+                                    currentIndex = i
+                                    break
+                                }
+                            }
+                            activated(currentIndex)
+                        }
 
-                Label {
-                    width: parent.width
-                    id: resAudioTitle
-                    text: qsTr("Audio configuration")
-                    font.pointSize: 12
-                    wrapMode: Text.Wrap
-                }
-
-                AutoResizingComboBox {
-                    // ignore setting the index at first, and actually set it when the component is loaded
-                    Component.onCompleted: {
-                        var saved_audio = StreamingPreferences.audioConfig
-                        currentIndex = 0
-                        for (var i = 0; i < audioListModel.count; i++) {
-                            var el_audio = audioListModel.get(i).val;
-                            if (saved_audio === el_audio) {
-                                currentIndex = i
-                                break
+                        id: audioComboBox
+                        textRole: "text"
+                        model: ListModel {
+                            id: audioListModel
+                            ListElement {
+                                text: qsTr("Stereo")
+                                val: StreamingPreferences.AC_STEREO
+                            }
+                            ListElement {
+                                text: qsTr("5.1 surround sound")
+                                val: StreamingPreferences.AC_51_SURROUND
+                            }
+                            ListElement {
+                                text: qsTr("7.1 surround sound")
+                                val: StreamingPreferences.AC_71_SURROUND
                             }
                         }
-                        activated(currentIndex)
-                    }
-
-                    id: audioComboBox
-                    textRole: "text"
-                    model: ListModel {
-                        id: audioListModel
-                        ListElement {
-                            text: qsTr("Stereo")
-                            val: StreamingPreferences.AC_STEREO
+                        // ::onActivated must be used, as it only listens for when the index is changed by a human
+                        onActivated : {
+                            StreamingPreferences.audioConfig = audioListModel.get(currentIndex).val
                         }
-                        ListElement {
-                            text: qsTr("5.1 surround sound")
-                            val: StreamingPreferences.AC_51_SURROUND
-                        }
-                        ListElement {
-                            text: qsTr("7.1 surround sound")
-                            val: StreamingPreferences.AC_71_SURROUND
-                        }
-                    }
-                    // ::onActivated must be used, as it only listens for when the index is changed by a human
-                    onActivated : {
-                        StreamingPreferences.audioConfig = audioListModel.get(currentIndex).val
                     }
                 }
 
 
-                CheckBox {
+                SettingSwitch {
                     id: audioPcCheck
-                    width: parent.width
                     text: qsTr("Mute host PC speakers while streaming")
-                    font.pointSize: 12
                     checked: !StreamingPreferences.playAudioOnHost
                     onCheckedChanged: {
                         StreamingPreferences.playAudioOnHost = !checked
                     }
 
-                    ToolTip.delay: 1000
-                    ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("You must restart any game currently in progress for this setting to take effect")
+                    help: qsTr("You must restart any game currently in progress for this setting to take effect")
                 }
 
-                CheckBox {
+                SettingSwitch {
                     id: muteOnFocusLossCheck
-                    width: parent.width
                     text: qsTr("Mute audio stream when Moonlight is not the active window")
-                    font.pointSize: 12
                     visible: SystemProperties.hasDesktopEnvironment
                     checked: StreamingPreferences.muteOnFocusLoss
                     onCheckedChanged: {
                         StreamingPreferences.muteOnFocusLoss = checked
                     }
 
-                    ToolTip.delay: 1000
-                    ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Mutes Moonlight's audio when you Alt+Tab out of the stream or click on a different window.")
+                    help: qsTr("Mutes Moonlight's audio when you Alt+Tab out of the stream or click on a different window.")
                 }
             }
-        }
 
-        GroupBox {
-            id: hostSettingsGroupBox
-            width: (parent.width - (parent.leftPadding + parent.rightPadding))
-            padding: 12
-            title: "<font color=\"skyblue\">" + qsTr("Host Settings") + "</font>"
-            font.pointSize: 12
+            SettingsGroup {
+                id: hostSettingsGroup
+                visible: settingsPage.category === 2
 
-            Column {
-                anchors.fill: parent
-                spacing: 5
-
-                CheckBox {
+                SettingSwitch {
                     id: optimizeGameSettingsCheck
-                    width: parent.width
                     text: qsTr("Optimize game settings for streaming")
-                    font.pointSize:  12
                     checked: StreamingPreferences.gameOptimizations
                     onCheckedChanged: {
                         StreamingPreferences.gameOptimizations = checked
                     }
                 }
 
-                CheckBox {
+                SettingSwitch {
                     id: quitAppAfter
-                    width: parent.width
                     text: qsTr("Quit app on host PC after ending stream")
-                    font.pointSize: 12
                     checked: StreamingPreferences.quitAppAfter
                     onCheckedChanged: {
                         StreamingPreferences.quitAppAfter = checked
                     }
 
-                    ToolTip.delay: 1000
-                    ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("This will close the app or game you are streaming when you end your stream. You will lose any unsaved progress!")
+                    help: qsTr("This will close the app or game you are streaming when you end your stream. You will lose any unsaved progress!")
                 }
             }
-        }
 
-        GroupBox {
-            id: uiSettingsGroupBox
-            width: (parent.width - (parent.leftPadding + parent.rightPadding))
-            padding: 12
-            title: "<font color=\"skyblue\">" + qsTr("UI Settings") + "</font>"
-            font.pointSize: 12
+            SettingsGroup {
+                id: uiSettingsGroup
+                visible: settingsPage.category === 3
 
-            Column {
-                anchors.fill: parent
-                spacing: 5
+                SettingCard {
+                    label: qsTr("Language")
 
-                Label {
-                    width: parent.width
-                    id: languageTitle
-                    text: qsTr("Language")
-                    font.pointSize: 12
-                    wrapMode: Text.Wrap
-                }
+                    AutoResizingComboBox {
+                        anchors.right: parent.right
+                        // ignore setting the index at first, and actually set it when the component is loaded
+                        Component.onCompleted: {
+                            var saved_language = StreamingPreferences.language
+                            currentIndex = 0
+                            for (var i = 0; i < languageListModel.count; i++) {
+                                var el_language = languageListModel.get(i).val;
+                                if (saved_language === el_language) {
+                                    currentIndex = i
+                                    break
+                                }
+                            }
 
-                AutoResizingComboBox {
-                    // ignore setting the index at first, and actually set it when the component is loaded
-                    Component.onCompleted: {
-                        var saved_language = StreamingPreferences.language
-                        currentIndex = 0
-                        for (var i = 0; i < languageListModel.count; i++) {
-                            var el_language = languageListModel.get(i).val;
-                            if (saved_language === el_language) {
-                                currentIndex = i
-                                break
+                            activated(currentIndex)
+                        }
+
+                        id: languageComboBox
+                        textRole: "text"
+                        model: ListModel {
+                            id: languageListModel
+                            ListElement {
+                                text: qsTr("Automatic")
+                                val: StreamingPreferences.LANG_AUTO
+                            }
+                            ListElement {
+                                text: "Deutsch" // German
+                                val: StreamingPreferences.LANG_DE
+                            }
+                            ListElement {
+                                text: "English"
+                                val: StreamingPreferences.LANG_EN
+                            }
+                            ListElement {
+                                text: "Français" // French
+                                val: StreamingPreferences.LANG_FR
+                            }
+                            ListElement {
+                                text: "简体中文" // Simplified Chinese
+                                val: StreamingPreferences.LANG_ZH_CN
+                            }
+                            ListElement {
+                                text: "Norwegian Bokmål"
+                                val: StreamingPreferences.LANG_NB_NO
+                            }
+                            ListElement {
+                                text: "русский" // Russian
+                                val: StreamingPreferences.LANG_RU
+                            }
+                            ListElement {
+                                text: "Español" // Spanish
+                                val: StreamingPreferences.LANG_ES
+                            }
+                            ListElement {
+                                text: "日本語" // Japanese
+                                val: StreamingPreferences.LANG_JA
+                            }
+                            ListElement {
+                                text: "Tiếng Việt" // Vietnamese
+                                val: StreamingPreferences.LANG_VI
+                            }
+                            ListElement {
+                                text: "ภาษาไทย" // Thai
+                                val: StreamingPreferences.LANG_TH
+                            }
+                            ListElement {
+                                text: "한국어" // Korean
+                                val: StreamingPreferences.LANG_KO
+                            }
+                            ListElement {
+                                text: "Magyar" // Hungarian
+                                val: StreamingPreferences.LANG_HU
+                            }
+                            ListElement {
+                                text: "Nederlands" // Dutch
+                                val: StreamingPreferences.LANG_NL
+                            }
+                            ListElement {
+                                text: "Svenska" // Swedish
+                                val: StreamingPreferences.LANG_SV
+                            }
+                            ListElement {
+                                text: "Türkçe" // Turkish
+                                val: StreamingPreferences.LANG_TR
+                            }
+                            /* ListElement {
+                                text: "Українська" // Ukrainian
+                                val: StreamingPreferences.LANG_UK
+                            } */
+                            ListElement {
+                                text: "繁體中文" // Traditional Chinese
+                                val: StreamingPreferences.LANG_ZH_TW
+                            }
+                            ListElement {
+                                text: "Português" // Portuguese
+                                val: StreamingPreferences.LANG_PT
+                            }
+                            ListElement {
+                                text: "Português do Brasil" // Brazilian Portuguese
+                                val: StreamingPreferences.LANG_PT_BR
+                            }
+                            ListElement {
+                                text: "Ελληνικά" // Greek
+                                val: StreamingPreferences.LANG_EL
+                            }
+                            ListElement {
+                                text: "Italiano" // Italian
+                                val: StreamingPreferences.LANG_IT
+                            }
+                            /* ListElement {
+                                text: "हिन्दी, हिंदी" // Hindi
+                                val: StreamingPreferences.LANG_HI
+                            } */
+                            ListElement {
+                                text: "Język polski" // Polish
+                                val: StreamingPreferences.LANG_PL
+                            }
+                            ListElement {
+                                text: "Čeština" // Czech
+                                val: StreamingPreferences.LANG_CS
+                            }
+                            /* ListElement {
+                                text: "עִבְרִית" // Hebrew
+                                val: StreamingPreferences.LANG_HE
+                            } */
+                            /* ListElement {
+                                text: "کرمانجیی خواروو" // Central Kurdish
+                                val: StreamingPreferences.LANG_CKB
+                            } */
+                            /* ListElement {
+                                text: "Lietuvių kalba" // Lithuanian
+                                val: StreamingPreferences.LANG_LT
+                            } */
+                            /* ListElement {
+                                text: "Eesti" // Estonian
+                                val: StreamingPreferences.LANG_ET
+                            } */
+                            ListElement {
+                                text: "Български" // Bulgarian
+                                val: StreamingPreferences.LANG_BG
+                            }
+                            /* ListElement {
+                                text: "Esperanto"
+                                val: StreamingPreferences.LANG_EO
+                            } */
+                            ListElement {
+                                text: "தமிழ்" // Tamil
+                                val: StreamingPreferences.LANG_TA
                             }
                         }
+                        // ::onActivated must be used, as it only listens for when the index is changed by a human
+                        onActivated : {
+                            // Retranslating is expensive, so only do it if the language actually changed
+                            var new_language = languageListModel.get(currentIndex).val
+                            if (StreamingPreferences.language !== new_language) {
+                                StreamingPreferences.language = languageListModel.get(currentIndex).val
+                                if (!StreamingPreferences.retranslate()) {
+                                    ToolTip.show(qsTr("You must restart Moonlight for this change to take effect"), 5000)
+                                }
+                                else {
+                                    // Force the back operation to pop any AppView pages that exist.
+                                    // The AppView stops working after retranslate() for some reason.
+                                    window.clearOnBack = true
 
-                        activated(currentIndex)
-                    }
-
-                    id: languageComboBox
-                    textRole: "text"
-                    model: ListModel {
-                        id: languageListModel
-                        ListElement {
-                            text: qsTr("Automatic")
-                            val: StreamingPreferences.LANG_AUTO
-                        }
-                        ListElement {
-                            text: "Deutsch" // German
-                            val: StreamingPreferences.LANG_DE
-                        }
-                        ListElement {
-                            text: "English"
-                            val: StreamingPreferences.LANG_EN
-                        }
-                        ListElement {
-                            text: "Français" // French
-                            val: StreamingPreferences.LANG_FR
-                        }
-                        ListElement {
-                            text: "简体中文" // Simplified Chinese
-                            val: StreamingPreferences.LANG_ZH_CN
-                        }
-                        ListElement {
-                            text: "Norwegian Bokmål"
-                            val: StreamingPreferences.LANG_NB_NO
-                        }
-                        ListElement {
-                            text: "русский" // Russian
-                            val: StreamingPreferences.LANG_RU
-                        }
-                        ListElement {
-                            text: "Español" // Spanish
-                            val: StreamingPreferences.LANG_ES
-                        }
-                        ListElement {
-                            text: "日本語" // Japanese
-                            val: StreamingPreferences.LANG_JA
-                        }
-                        ListElement {
-                            text: "Tiếng Việt" // Vietnamese
-                            val: StreamingPreferences.LANG_VI
-                        }
-                        ListElement {
-                            text: "ภาษาไทย" // Thai
-                            val: StreamingPreferences.LANG_TH
-                        }
-                        ListElement {
-                            text: "한국어" // Korean
-                            val: StreamingPreferences.LANG_KO
-                        }
-                        ListElement {
-                            text: "Magyar" // Hungarian
-                            val: StreamingPreferences.LANG_HU
-                        }
-                        ListElement {
-                            text: "Nederlands" // Dutch
-                            val: StreamingPreferences.LANG_NL
-                        }
-                        ListElement {
-                            text: "Svenska" // Swedish
-                            val: StreamingPreferences.LANG_SV
-                        }
-                        ListElement {
-                            text: "Türkçe" // Turkish
-                            val: StreamingPreferences.LANG_TR
-                        }
-                        /* ListElement {
-                            text: "Українська" // Ukrainian
-                            val: StreamingPreferences.LANG_UK
-                        } */
-                        ListElement {
-                            text: "繁體中文" // Traditional Chinese
-                            val: StreamingPreferences.LANG_ZH_TW
-                        }
-                        ListElement {
-                            text: "Português" // Portuguese
-                            val: StreamingPreferences.LANG_PT
-                        }
-                        ListElement {
-                            text: "Português do Brasil" // Brazilian Portuguese
-                            val: StreamingPreferences.LANG_PT_BR
-                        }
-                        ListElement {
-                            text: "Ελληνικά" // Greek
-                            val: StreamingPreferences.LANG_EL
-                        }
-                        ListElement {
-                            text: "Italiano" // Italian
-                            val: StreamingPreferences.LANG_IT
-                        }
-                        /* ListElement {
-                            text: "हिन्दी, हिंदी" // Hindi
-                            val: StreamingPreferences.LANG_HI
-                        } */
-                        ListElement {
-                            text: "Język polski" // Polish
-                            val: StreamingPreferences.LANG_PL
-                        }
-                        ListElement {
-                            text: "Čeština" // Czech
-                            val: StreamingPreferences.LANG_CS
-                        }
-                        /* ListElement {
-                            text: "עִבְרִית" // Hebrew
-                            val: StreamingPreferences.LANG_HE
-                        } */
-                        /* ListElement {
-                            text: "کرمانجیی خواروو" // Central Kurdish
-                            val: StreamingPreferences.LANG_CKB
-                        } */
-                        /* ListElement {
-                            text: "Lietuvių kalba" // Lithuanian
-                            val: StreamingPreferences.LANG_LT
-                        } */
-                        /* ListElement {
-                            text: "Eesti" // Estonian
-                            val: StreamingPreferences.LANG_ET
-                        } */
-                        ListElement {
-                            text: "Български" // Bulgarian
-                            val: StreamingPreferences.LANG_BG
-                        }
-                        /* ListElement {
-                            text: "Esperanto"
-                            val: StreamingPreferences.LANG_EO
-                        } */
-                        ListElement {
-                            text: "தமிழ்" // Tamil
-                            val: StreamingPreferences.LANG_TA
-                        }
-                    }
-                    // ::onActivated must be used, as it only listens for when the index is changed by a human
-                    onActivated : {
-                        // Retranslating is expensive, so only do it if the language actually changed
-                        var new_language = languageListModel.get(currentIndex).val
-                        if (StreamingPreferences.language !== new_language) {
-                            StreamingPreferences.language = languageListModel.get(currentIndex).val
-                            if (!StreamingPreferences.retranslate()) {
-                                ToolTip.show(qsTr("You must restart Moonlight for this change to take effect"), 5000)
-                            }
-                            else {
-                                // Force the back operation to pop any AppView pages that exist.
-                                // The AppView stops working after retranslate() for some reason.
-                                window.clearOnBack = true
-
-                                // Signal other controls to adjust their text
-                                languageChanged()
+                                    // Signal other controls to adjust their text
+                                    languageChanged()
+                                }
                             }
                         }
                     }
                 }
 
-                Label {
-                    width: parent.width
-                    id: uiDisplayModeTitle
-                    text: qsTr("GUI display mode")
-                    font.pointSize: 12
-                    wrapMode: Text.Wrap
+                SettingCard {
+                    label: qsTr("GUI display mode")
                     visible: SystemProperties.hasDesktopEnvironment
-                }
 
-                AutoResizingComboBox {
-                    // ignore setting the index at first, and actually set it when the component is loaded
-                    Component.onCompleted: {
-                        if (!visible) {
-                            // Do nothing if the control won't even be visible
-                            return
+                    AutoResizingComboBox {
+                        anchors.right: parent.right
+                        // ignore setting the index at first, and actually set it when the component is loaded
+                        Component.onCompleted: {
+                            if (!SystemProperties.hasDesktopEnvironment) {
+                                // Do nothing if the control won't even be visible
+                                return
+                            }
+
+                            var saved_uidisplaymode = StreamingPreferences.uiDisplayMode
+                            currentIndex = 0
+                            for (var i = 0; i < uiDisplayModeListModel.count; i++) {
+                                var el_uidisplaymode = uiDisplayModeListModel.get(i).val;
+                                if (saved_uidisplaymode === el_uidisplaymode) {
+                                    currentIndex = i
+                                    break
+                                }
+                            }
+
+                            activated(currentIndex)
                         }
 
-                        var saved_uidisplaymode = StreamingPreferences.uiDisplayMode
-                        currentIndex = 0
-                        for (var i = 0; i < uiDisplayModeListModel.count; i++) {
-                            var el_uidisplaymode = uiDisplayModeListModel.get(i).val;
-                            if (saved_uidisplaymode === el_uidisplaymode) {
-                                currentIndex = i
-                                break
+                        id: uiDisplayModeComboBox
+                        textRole: "text"
+                        model: ListModel {
+                            id: uiDisplayModeListModel
+                            ListElement {
+                                text: qsTr("Windowed")
+                                val: StreamingPreferences.UI_WINDOWED
+                            }
+                            ListElement {
+                                text: qsTr("Maximized")
+                                val: StreamingPreferences.UI_MAXIMIZED
+                            }
+                            ListElement {
+                                text: qsTr("Fullscreen")
+                                val: StreamingPreferences.UI_FULLSCREEN
                             }
                         }
-
-                        activated(currentIndex)
-                    }
-
-                    id: uiDisplayModeComboBox
-                    visible: SystemProperties.hasDesktopEnvironment
-                    textRole: "text"
-                    model: ListModel {
-                        id: uiDisplayModeListModel
-                        ListElement {
-                            text: qsTr("Windowed")
-                            val: StreamingPreferences.UI_WINDOWED
+                        // ::onActivated must be used, as it only listens for when the index is changed by a human
+                        onActivated : {
+                            StreamingPreferences.uiDisplayMode = uiDisplayModeListModel.get(currentIndex).val
                         }
-                        ListElement {
-                            text: qsTr("Maximized")
-                            val: StreamingPreferences.UI_MAXIMIZED
-                        }   
-                        ListElement {
-                            text: qsTr("Fullscreen")
-                            val: StreamingPreferences.UI_FULLSCREEN
-                        }
-                    }
-                    // ::onActivated must be used, as it only listens for when the index is changed by a human
-                    onActivated : {
-                        StreamingPreferences.uiDisplayMode = uiDisplayModeListModel.get(currentIndex).val
                     }
                 }
 
-                CheckBox {
+                SettingSwitch {
                     id: connectionWarningsCheck
-                    width: parent.width
                     text: qsTr("Show connection quality warnings")
-                    font.pointSize: 12
                     checked: StreamingPreferences.connectionWarnings
                     onCheckedChanged: {
                         StreamingPreferences.connectionWarnings = checked
                     }
                 }
 
-                CheckBox {
+                SettingSwitch {
                     id: configurationWarningsCheck
-                    width: parent.width
                     text: qsTr("Show configuration warnings")
-                    font.pointSize: 12
                     checked: StreamingPreferences.configurationWarnings
                     onCheckedChanged: {
                         StreamingPreferences.configurationWarnings = checked
                     }
                 }
 
-                CheckBox {
+                SettingSwitch {
                     visible: SystemProperties.hasDiscordIntegration
                     id: discordPresenceCheck
-                    width: parent.width
                     text: qsTr("Discord Rich Presence integration")
-                    font.pointSize: 12
                     checked: StreamingPreferences.richPresence
                     onCheckedChanged: {
                         StreamingPreferences.richPresence = checked
                     }
 
-                    ToolTip.delay: 1000
-                    ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Updates your Discord status to display the name of the game you're streaming.")
+                    help: qsTr("Updates your Discord status to display the name of the game you're streaming.")
                 }
 
-                CheckBox {
+                SettingSwitch {
                     id: keepAwakeCheck
-                    width: parent.width
                     text: qsTr("Keep the display awake while streaming")
-                    font.pointSize: 12
                     checked: StreamingPreferences.keepAwake
                     onCheckedChanged: {
                         StreamingPreferences.keepAwake = checked
                     }
 
-                    ToolTip.delay: 1000
-                    ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Prevents the screensaver from starting or the display from going to sleep while streaming.")
+                    help: qsTr("Prevents the screensaver from starting or the display from going to sleep while streaming.")
                 }
             }
-        }
-    }
 
-    Column {
-        padding: 10
-        rightPadding: 20
-        anchors.left: settingsColumn1.right
-        id: settingsColumn2
-        width: settingsPage.width / 2
-        spacing: 15
+            SettingsGroup {
+                id: inputSettingsGroup
+                visible: settingsPage.category === 4
 
-        GroupBox {
-            id: inputSettingsGroupBox
-            width: (parent.width - (parent.leftPadding + parent.rightPadding))
-            padding: 12
-            title: "<font color=\"skyblue\">" + qsTr("Input Settings") + "</font>"
-            font.pointSize: 12
-
-            Column {
-                anchors.fill: parent
-                spacing: 5
-
-                CheckBox {
+                SettingSwitch {
                     id: absoluteMouseCheck
-                    hoverEnabled: true
-                    width: parent.width
                     text: qsTr("Optimize mouse for remote desktop instead of games")
-                    font.pointSize:  12
                     checked: StreamingPreferences.absoluteMouseMode
                     onCheckedChanged: {
                         StreamingPreferences.absoluteMouseMode = checked
                     }
 
-                    ToolTip.delay: 1000
-                    ToolTip.timeout: 10000
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("This enables seamless mouse control without capturing the client's mouse cursor. It is ideal for remote desktop usage but will not work in most games.") + " " +
+                    help: qsTr("This enables seamless mouse control without capturing the client's mouse cursor. It is ideal for remote desktop usage but will not work in most games.") + " " +
                                   qsTr("You can toggle this while streaming using Ctrl+Alt+Shift+M.") + "\n\n" +
                                   qsTr("NOTE: Due to a bug in GeForce Experience, this option may not work properly if your host PC has multiple monitors.")
                 }
 
-                Row {
-                    spacing: 5
-                    width: parent.width
+                SettingSwitch {
+                    id: captureSysKeysCheck
+                    text: qsTr("Capture system keyboard shortcuts")
+                    enabled: SystemProperties.hasDesktopEnvironment
+                    checked: StreamingPreferences.captureSysKeysMode !== StreamingPreferences.CSK_OFF || !SystemProperties.hasDesktopEnvironment
 
-                    CheckBox {
-                        id: captureSysKeysCheck
-                        hoverEnabled: true
-                        text: qsTr("Capture system keyboard shortcuts")
-                        font.pointSize: 12
-                        enabled: SystemProperties.hasDesktopEnvironment
-                        checked: StreamingPreferences.captureSysKeysMode !== StreamingPreferences.CSK_OFF || !SystemProperties.hasDesktopEnvironment
+                    help: qsTr("This enables the capture of system-wide keyboard shortcuts like Alt+Tab that would normally be handled by the client OS while streaming.") + "\n\n" +
+                                  qsTr("NOTE: Certain keyboard shortcuts like Ctrl+Alt+Del on Windows cannot be intercepted by any application, including Moonlight.")
+                }
 
-                        ToolTip.delay: 1000
-                        ToolTip.timeout: 10000
-                        ToolTip.visible: hovered
-                        ToolTip.text: qsTr("This enables the capture of system-wide keyboard shortcuts like Alt+Tab that would normally be handled by the client OS while streaming.") + "\n\n" +
-                                      qsTr("NOTE: Certain keyboard shortcuts like Ctrl+Alt+Del on Windows cannot be intercepted by any application, including Moonlight.")
-                    }
+                SettingCard {
+                    label: qsTr("When to capture shortcuts")
 
                     AutoResizingComboBox {
+                        anchors.right: parent.right
                         // ignore setting the index at first, and actually set it when the component is loaded
                         Component.onCompleted: {
-                            if (!visible) {
-                                // Do nothing if the control won't even be visible
-                                return
-                            }
-
                             var saved_syskeysmode = StreamingPreferences.captureSysKeysMode
                             currentIndex = 0
                             for (var i = 0; i < captureSysKeysModeListModel.count; i++) {
@@ -1420,301 +1345,243 @@ Flickable {
                     }
                 }
 
-                CheckBox {
+                SettingSwitch {
                     id: absoluteTouchCheck
-                    hoverEnabled: true
-                    width: parent.width
                     text: qsTr("Use touchscreen as a virtual trackpad")
-                    font.pointSize:  12
                     checked: !StreamingPreferences.absoluteTouchMode
                     onCheckedChanged: {
                         StreamingPreferences.absoluteTouchMode = !checked
                     }
 
-                    ToolTip.delay: 1000
-                    ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("When checked, the touchscreen acts like a trackpad. When unchecked, the touchscreen will directly control the mouse pointer.")
+                    help: qsTr("When checked, the touchscreen acts like a trackpad. When unchecked, the touchscreen will directly control the mouse pointer.")
                 }
 
-                CheckBox {
+                SettingSwitch {
                     id: swapMouseButtonsCheck
-                    hoverEnabled: true
-                    width: parent.width
                     text: qsTr("Swap left and right mouse buttons")
-                    font.pointSize:  12
                     checked: StreamingPreferences.swapMouseButtons
                     onCheckedChanged: {
                         StreamingPreferences.swapMouseButtons = checked
                     }
                 }
 
-                CheckBox {
+                SettingSwitch {
                     id: reverseScrollButtonsCheck
-                    hoverEnabled: true
-                    width: parent.width
                     text: qsTr("Reverse mouse scrolling direction")
-                    font.pointSize: 12
                     checked: StreamingPreferences.reverseScrollDirection
                     onCheckedChanged: {
                         StreamingPreferences.reverseScrollDirection = checked
                     }
                 }
             }
-        }
 
-        GroupBox {
-            id: gamepadSettingsGroupBox
-            width: (parent.width - (parent.leftPadding + parent.rightPadding))
-            padding: 12
-            title: "<font color=\"skyblue\">" + qsTr("Gamepad Settings") + "</font>"
-            font.pointSize: 12
+            SettingsGroup {
+                id: gamepadSettingsGroup
+                visible: settingsPage.category === 5
 
-            Column {
-                anchors.fill: parent
-                spacing: 5
-
-                CheckBox {
+                SettingSwitch {
                     id: swapFaceButtonsCheck
-                    width: parent.width
                     text: qsTr("Swap A/B and X/Y gamepad buttons")
-                    font.pointSize: 12
                     checked: StreamingPreferences.swapFaceButtons
                     onCheckedChanged: {
                         StreamingPreferences.swapFaceButtons = checked
                     }
 
-                    ToolTip.delay: 1000
-                    ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("This switches gamepads into a Nintendo-style button layout")
+                    help: qsTr("This switches gamepads into a Nintendo-style button layout")
                 }
 
-                CheckBox {
+                SettingSwitch {
                     id: singleControllerCheck
-                    width: parent.width
                     text: qsTr("Force gamepad #1 always connected")
-                    font.pointSize:  12
                     checked: !StreamingPreferences.multiController
                     onCheckedChanged: {
                         StreamingPreferences.multiController = !checked
                     }
 
-                    ToolTip.delay: 1000
-                    ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Forces a single gamepad to always stay connected to the host, even if no gamepads are actually connected to this PC.") + " " +
+                    help: qsTr("Forces a single gamepad to always stay connected to the host, even if no gamepads are actually connected to this PC.") + " " +
                                   qsTr("Only enable this option when streaming a game that doesn't support gamepads being connected after startup.")
                 }
 
-                CheckBox {
+                SettingSwitch {
                     id: gamepadMouseCheck
-                    hoverEnabled: true
-                    width: parent.width
                     text: qsTr("Enable mouse control with gamepads by holding the 'Start' button")
-                    font.pointSize: 12
                     checked: StreamingPreferences.gamepadMouse
                     onCheckedChanged: {
                         StreamingPreferences.gamepadMouse = checked
                     }
                 }
 
-                CheckBox {
+                SettingSwitch {
                     id: backgroundGamepadCheck
-                    width: parent.width
                     text: qsTr("Process gamepad input when Moonlight is in the background")
-                    font.pointSize: 12
                     visible: SystemProperties.hasDesktopEnvironment
                     checked: StreamingPreferences.backgroundGamepad
                     onCheckedChanged: {
                         StreamingPreferences.backgroundGamepad = checked
                     }
 
-                    ToolTip.delay: 1000
-                    ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Allows Moonlight to capture gamepad inputs even if it's not the current window in focus")
+                    help: qsTr("Allows Moonlight to capture gamepad inputs even if it's not the current window in focus")
                 }
             }
-        }
 
-        GroupBox {
-            id: advancedSettingsGroupBox
-            width: (parent.width - (parent.leftPadding + parent.rightPadding))
-            padding: 12
-            title: "<font color=\"skyblue\">" + qsTr("Advanced Settings") + "</font>"
-            font.pointSize: 12
+            SettingsGroup {
+                id: advancedSettingsGroup
+                visible: settingsPage.category === 6
 
-            Column {
-                anchors.fill: parent
-                spacing: 5
+                SettingCard {
+                    label: qsTr("Video decoder")
 
-                Label {
-                    width: parent.width
-                    id: resVDSTitle
-                    text: qsTr("Video decoder")
-                    font.pointSize: 12
-                    wrapMode: Text.Wrap
-                }
+                    AutoResizingComboBox {
+                        anchors.right: parent.right
+                        // ignore setting the index at first, and actually set it when the component is loaded
+                        Component.onCompleted: {
+                            var saved_vds = StreamingPreferences.videoDecoderSelection
+                            currentIndex = 0
+                            for (var i = 0; i < decoderListModel.count; i++) {
+                                var el_vds = decoderListModel.get(i).val;
+                                if (saved_vds === el_vds) {
+                                    currentIndex = i
+                                    break
+                                }
+                            }
+                            activated(currentIndex)
+                        }
 
-                AutoResizingComboBox {
-                    // ignore setting the index at first, and actually set it when the component is loaded
-                    Component.onCompleted: {
-                        var saved_vds = StreamingPreferences.videoDecoderSelection
-                        currentIndex = 0
-                        for (var i = 0; i < decoderListModel.count; i++) {
-                            var el_vds = decoderListModel.get(i).val;
-                            if (saved_vds === el_vds) {
-                                currentIndex = i
-                                break
+                        id: decoderComboBox
+                        textRole: "text"
+                        model: ListModel {
+                            id: decoderListModel
+                            ListElement {
+                                text: qsTr("Automatic (Recommended)")
+                                val: StreamingPreferences.VDS_AUTO
+                            }
+                            ListElement {
+                                text: qsTr("Force software decoding")
+                                val: StreamingPreferences.VDS_FORCE_SOFTWARE
+                            }
+                            ListElement {
+                                text: qsTr("Force hardware decoding")
+                                val: StreamingPreferences.VDS_FORCE_HARDWARE
                             }
                         }
-                        activated(currentIndex)
-                    }
-
-                    id: decoderComboBox
-                    textRole: "text"
-                    model: ListModel {
-                        id: decoderListModel
-                        ListElement {
-                            text: qsTr("Automatic (Recommended)")
-                            val: StreamingPreferences.VDS_AUTO
-                        }
-                        ListElement {
-                            text: qsTr("Force software decoding")
-                            val: StreamingPreferences.VDS_FORCE_SOFTWARE
-                        }
-                        ListElement {
-                            text: qsTr("Force hardware decoding")
-                            val: StreamingPreferences.VDS_FORCE_HARDWARE
-                        }
-                    }
-                    // ::onActivated must be used, as it only listens for when the index is changed by a human
-                    onActivated: {
-                        if (enabled) {
-                            StreamingPreferences.videoDecoderSelection = decoderListModel.get(currentIndex).val
-                        }
-                    }
-                }
-
-                Label {
-                    width: parent.width
-                    id: resVCCTitle
-                    text: qsTr("Video codec")
-                    font.pointSize: 12
-                    wrapMode: Text.Wrap
-                }
-
-                AutoResizingComboBox {
-                    // ignore setting the index at first, and actually set it when the component is loaded
-                    Component.onCompleted: {
-                        var saved_vcc = StreamingPreferences.videoCodecConfig
-
-                        // Default to Automatic (relevant if HDR is enabled,
-                        // where we will match none of the codecs in the list)
-                        currentIndex = 0
-
-                        for(var i = 0; i < codecListModel.count; i++) {
-                            var el_vcc = codecListModel.get(i).val;
-                            if (saved_vcc === el_vcc) {
-                                currentIndex = i
-                                break
+                        // ::onActivated must be used, as it only listens for when the index is changed by a human
+                        onActivated: {
+                            if (enabled) {
+                                StreamingPreferences.videoDecoderSelection = decoderListModel.get(currentIndex).val
                             }
                         }
-
-                        activated(currentIndex)
                     }
+                }
 
-                    id: codecComboBox
-                    textRole: "text"
-                    model: ListModel {
-                        id: codecListModel
-                        ListElement {
-                            text: qsTr("Automatic (Recommended)")
-                            val: StreamingPreferences.VCC_AUTO
+                SettingCard {
+                    label: qsTr("Video codec")
+
+                    AutoResizingComboBox {
+                        anchors.right: parent.right
+                        // ignore setting the index at first, and actually set it when the component is loaded
+                        Component.onCompleted: {
+                            var saved_vcc = StreamingPreferences.videoCodecConfig
+
+                            // Default to Automatic (relevant if HDR is enabled,
+                            // where we will match none of the codecs in the list)
+                            currentIndex = 0
+
+                            for(var i = 0; i < codecListModel.count; i++) {
+                                var el_vcc = codecListModel.get(i).val;
+                                if (saved_vcc === el_vcc) {
+                                    currentIndex = i
+                                    break
+                                }
+                            }
+
+                            activated(currentIndex)
                         }
-                        ListElement {
-                            text: qsTr("H.264")
-                            val: StreamingPreferences.VCC_FORCE_H264
+
+                        id: codecComboBox
+                        textRole: "text"
+                        model: ListModel {
+                            id: codecListModel
+                            ListElement {
+                                text: qsTr("Automatic (Recommended)")
+                                val: StreamingPreferences.VCC_AUTO
+                            }
+                            ListElement {
+                                text: qsTr("H.264")
+                                val: StreamingPreferences.VCC_FORCE_H264
+                            }
+                            ListElement {
+                                text: qsTr("HEVC (H.265)")
+                                val: StreamingPreferences.VCC_FORCE_HEVC
+                            }
+                            ListElement {
+                                text: qsTr("AV1")
+                                val: StreamingPreferences.VCC_FORCE_AV1
+                            }
                         }
-                        ListElement {
-                            text: qsTr("HEVC (H.265)")
-                            val: StreamingPreferences.VCC_FORCE_HEVC
-                        }
-                        ListElement {
-                            text: qsTr("AV1")
-                            val: StreamingPreferences.VCC_FORCE_AV1
-                        }
-                    }
-                    // ::onActivated must be used, as it only listens for when the index is changed by a human
-                    onActivated : {
-                        if (enabled) {
-                            StreamingPreferences.videoCodecConfig = codecListModel.get(currentIndex).val
+                        // ::onActivated must be used, as it only listens for when the index is changed by a human
+                        onActivated : {
+                            if (enabled) {
+                                StreamingPreferences.videoCodecConfig = codecListModel.get(currentIndex).val
+                            }
                         }
                     }
                 }
 
-                Label {
-                    width: parent.width
-                    id: rendererTitle
-                    text: qsTr("Renderer")
-                    font.pointSize: 12
-                    wrapMode: Text.Wrap
+                SettingCard {
+                    label: qsTr("Renderer")
                     visible: SystemProperties.isDarwin
-                }
 
-                AutoResizingComboBox {
-                    // ignore setting the index at first, and actually set it when the component is loaded
-                    Component.onCompleted: {
-                        var saved_rs = StreamingPreferences.rendererSelection
+                    AutoResizingComboBox {
+                        anchors.right: parent.right
+                        // ignore setting the index at first, and actually set it when the component is loaded
+                        Component.onCompleted: {
+                            var saved_rs = StreamingPreferences.rendererSelection
 
-                        // Default to Automatic
-                        currentIndex = 0
+                            // Default to Automatic
+                            currentIndex = 0
 
-                        for(var i = 0; i < rendererListModel.count; i++) {
-                            var el_rs = rendererListModel.get(i).val;
-                            if (saved_rs === el_rs) {
-                                currentIndex = i
-                                break
+                            for(var i = 0; i < rendererListModel.count; i++) {
+                                var el_rs = rendererListModel.get(i).val;
+                                if (saved_rs === el_rs) {
+                                    currentIndex = i
+                                    break
+                                }
+                            }
+
+                            activated(currentIndex)
+                        }
+
+                        id: rendererComboBox
+                        textRole: "text"
+                        model: ListModel {
+                            id: rendererListModel
+                            ListElement {
+                                text: qsTr("Automatic (Recommended)")
+                                val: StreamingPreferences.RS_AUTO
+                            }
+                            ListElement {
+                                text: "Vulkan"
+                                val: StreamingPreferences.RS_VULKAN
+                            }
+                            ListElement {
+                                text: "Metal"
+                                val: StreamingPreferences.RS_METAL
+                            }
+                            ListElement {
+                                text: "AVSampleBufferDisplayLayer"
+                                val: StreamingPreferences.RS_AVSBDL
                             }
                         }
-
-                        activated(currentIndex)
-                    }
-
-                    id: rendererComboBox
-                    visible: SystemProperties.isDarwin
-                    textRole: "text"
-                    model: ListModel {
-                        id: rendererListModel
-                        ListElement {
-                            text: qsTr("Automatic (Recommended)")
-                            val: StreamingPreferences.RS_AUTO
+                        // ::onActivated must be used, as it only listens for when the index is changed by a human
+                        onActivated : {
+                            StreamingPreferences.rendererSelection = rendererListModel.get(currentIndex).val
                         }
-                        ListElement {
-                            text: "Vulkan"
-                            val: StreamingPreferences.RS_VULKAN
-                        }
-                        ListElement {
-                            text: "Metal"
-                            val: StreamingPreferences.RS_METAL
-                        }
-                        ListElement {
-                            text: "AVSampleBufferDisplayLayer"
-                            val: StreamingPreferences.RS_AVSBDL
-                        }
-                    }
-                    // ::onActivated must be used, as it only listens for when the index is changed by a human
-                    onActivated : {
-                        StreamingPreferences.rendererSelection = rendererListModel.get(currentIndex).val
                     }
                 }
 
-                CheckBox {
+                SettingSwitch {
                     id: enableYUV444
-                    width: parent.width
                     text: qsTr("Enable YUV 4:4:4")
-                    font.pointSize: 12
 
                     checked: StreamingPreferences.enableYUV444
                     onCheckedChanged: {
@@ -1728,20 +1595,15 @@ Flickable {
                         }
                     }
 
-                    ToolTip.delay: 1000
-                    ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
-                    ToolTip.text: enabled ?
+                    help: enabled ?
                                       qsTr("Good for streaming desktop and text-heavy games, but not recommended for fast-paced games.")
                                     :
                                       qsTr("YUV 4:4:4 is not supported on this PC.")
                 }
 
-                CheckBox {
+                SettingSwitch {
                     id: unlockBitrate
-                    width: parent.width
                     text: qsTr("Unlock bitrate limit (Experimental)")
-                    font.pointSize: 12
 
                     checked: StreamingPreferences.unlockBitrate
                     onCheckedChanged: {
@@ -1757,17 +1619,12 @@ Flickable {
                         }
                     }
 
-                    ToolTip.delay: 1000
-                    ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("This unlocks extremely high video bitrates for use with Sunshine hosts. It should only be used when streaming over an Ethernet LAN connection.")
+                    help: qsTr("This unlocks extremely high video bitrates for use with Sunshine hosts. It should only be used when streaming over an Ethernet LAN connection.")
                 }
 
-                CheckBox {
+                SettingSwitch {
                     id: enableMdns
-                    width: parent.width
                     text: qsTr("Automatically find PCs on the local network (Recommended)")
-                    font.pointSize: 12
                     checked: StreamingPreferences.enableMdns
                     onCheckedChanged: {
                         // This is called on init, so only do the work if we've
@@ -1784,31 +1641,24 @@ Flickable {
                     }
                 }
 
-                CheckBox {
+                SettingSwitch {
                     id: detectNetworkBlocking
-                    width: parent.width
                     text: qsTr("Automatically detect blocked connections (Recommended)")
-                    font.pointSize: 12
                     checked: StreamingPreferences.detectNetworkBlocking
                     onCheckedChanged: {
                         StreamingPreferences.detectNetworkBlocking = checked
                     }
                 }
 
-                CheckBox {
+                SettingSwitch {
                     id: showPerformanceOverlay
-                    width: parent.width
                     text: qsTr("Show performance stats while streaming")
-                    font.pointSize: 12
                     checked: StreamingPreferences.showPerformanceOverlay
                     onCheckedChanged: {
                         StreamingPreferences.showPerformanceOverlay = checked
                     }
 
-                    ToolTip.delay: 1000
-                    ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Display real-time stream performance information while streaming.") + "\n\n" +
+                    help: qsTr("Display real-time stream performance information while streaming.") + "\n\n" +
                                   qsTr("You can toggle it at any time while streaming using Ctrl+Alt+Shift+S or Select+L1+R1+X.") + "\n\n" +
                                   qsTr("The performance overlay is not supported on Steam Link or Raspberry Pi.")
                 }

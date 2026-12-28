@@ -8,6 +8,7 @@ import ComputerManager 1.0
 import StreamingPreferences 1.0
 import SystemProperties 1.0
 import SdlGamepadKeyNavigation 1.0
+import Theme 1.0
 
 CenteredGridView {
     property ComputerModel computerModel : createModel()
@@ -15,9 +16,9 @@ CenteredGridView {
     id: pcGrid
     focus: true
     activeFocusOnTab: true
-    topMargin: 20
-    bottomMargin: 5
-    cellWidth: 310; cellHeight: 330;
+    bottomMargin: 20
+    minCardWidth: 300
+    cellHeight: 320 + cardSpacing
     objectName: qsTr("Computers")
 
     Component.onCompleted: {
@@ -34,9 +35,17 @@ CenteredGridView {
         // Setup signals on CM
         ComputerManager.computerAddCompleted.connect(addComplete)
 
+        // We may be returning from a streaming session
+        computerModel.reloadPlayHistory()
+
         // Highlight the first item if a gamepad is connected
         if (currentIndex === -1 && SdlGamepadKeyNavigation.getConnectedGamepads() > 0) {
-            currentIndex = 0
+            if (count > 0) {
+                focusCurrentItem()
+            }
+            else {
+                focusHeader()
+            }
         }
     }
 
@@ -112,59 +121,244 @@ CenteredGridView {
 
     model: computerModel
 
+    header: Item {
+        // Called when navigating up from the grid or down from the toolbar
+        function takeFocus() {
+            addPcButton.forceActiveFocus(Qt.TabFocus)
+            return true
+        }
+
+        width: pcGrid.width - 2 * pcGrid.sideInset
+        height: 112
+
+        Label {
+            anchors.left: parent.left
+            anchors.leftMargin: pcGrid.cardSpacing / 2
+            anchors.right: addPcButton.left
+            anchors.rightMargin: 16
+            anchors.verticalCenter: addPcButton.verticalCenter
+            text: qsTr("Choose a PC")
+            font.pixelSize: pcGrid.width < 700 ? 30 : 44
+            font.weight: Font.Bold
+            font.letterSpacing: -0.8
+            elide: Text.ElideRight
+        }
+
+        PillButton {
+            id: addPcButton
+            anchors.right: parent.right
+            anchors.rightMargin: pcGrid.cardSpacing / 2
+            y: 24
+            fillColor: Theme.surface
+            icon.source: "qrc:/res/add.svg"
+            text: qsTr("Add PC")
+            onClicked: addPcDialog.open()
+
+            ToolTip.delay: 1000
+            ToolTip.timeout: 3000
+            ToolTip.visible: hovered
+            ToolTip.text: qsTranslate("main", "Add PC manually") + (newPcShortcut.nativeText ? (" ("+newPcShortcut.nativeText+")") : "")
+
+            Keys.onUpPressed: settingsButton.forceActiveFocus(Qt.TabFocus)
+            Keys.onDownPressed: pcGrid.focusCurrentItem()
+        }
+    }
+
+    footer: Label {
+        visible: pcGrid.count > 0 && StreamingPreferences.enableMdns
+        width: pcGrid.width - 2 * pcGrid.sideInset
+        height: visible ? implicitHeight : 0
+        leftPadding: pcGrid.cardSpacing / 2
+        rightPadding: leftPadding
+        text: qsTr("Moonlight is looking for more PCs on your network.")
+        color: Theme.mutedText
+        font.pixelSize: 16
+        wrapMode: Text.Wrap
+    }
+
     delegate: NavigableItemDelegate {
-        width: 300; height: 320;
+        id: pcDelegate
+        width: pcGrid.cellWidth
+        height: pcGrid.cellHeight
+        padding: 0
         grid: pcGrid
 
         property alias pcContextMenu : pcContextMenuLoader.item
+        property bool wakeSent: false
 
-        Image {
-            id: pcIcon
-            anchors.horizontalCenter: parent.horizontalCenter
-            source: "qrc:/res/desktop_windows-48px.svg"
-            sourceSize {
-                width: 200
-                height: 200
+        readonly property bool ready: model.online && model.paired
+        readonly property string statusText: model.statusUnknown ? qsTr("Connecting") :
+                                             !model.online ? qsTr("Offline") :
+                                             !model.paired ? qsTr("Not paired") : qsTr("Online")
+        readonly property string actionText: model.statusUnknown ? "" :
+                                             ready ? qsTr("Show games") :
+                                             model.online ? qsTr("Pair") :
+                                             model.wakeable ? qsTr("Wake PC") : ""
+
+        Accessible.name: model.name + ", " + statusText
+
+        function wake() {
+            computerModel.wakeComputer(index)
+            wakeSent = true
+            wakeTimer.restart()
+        }
+
+        Timer {
+            id: wakeTimer
+            interval: 30000
+            onTriggered: wakeSent = false
+        }
+
+        // The card itself shows the focus and hover states
+        background: Item {}
+
+        Rectangle {
+            id: card
+            anchors.fill: parent
+            anchors.margins: pcGrid.cardSpacing / 2
+            radius: Theme.cardRadius
+            color: pcDelegate.hovered ? Qt.lighter(Theme.surface, 1.18) : Theme.surface
+
+            FocusRing {
+                visible: pcDelegate.highlighted
             }
-        }
 
-        Image {
-            // TODO: Tooltip
-            id: stateIcon
-            anchors.horizontalCenter: pcIcon.horizontalCenter
-            anchors.verticalCenter: pcIcon.verticalCenter
-            anchors.verticalCenterOffset: !model.online ? -18 : -16
-            visible: !model.statusUnknown && (!model.online || !model.paired)
-            source: !model.online ? "qrc:/res/warning_FILL1_wght300_GRAD200_opsz24.svg" : "qrc:/res/baseline-lock-24px.svg"
-            sourceSize {
-                width: !model.online ? 75 : 70
-                height: !model.online ? 75 : 70
+            // A small drawing of a monitor
+            Item {
+                x: 28
+                y: 28
+                width: 84
+                height: 68
+
+                Rectangle {
+                    width: 84
+                    height: 52
+                    radius: 8
+                    color: ready ? "#A9C7FF" : model.online ? "#5B6675" : Theme.raised
+                }
+
+                Rectangle {
+                    x: 34
+                    y: 52
+                    width: 16
+                    height: 10
+                    color: "#4A5361"
+                }
+
+                Rectangle {
+                    x: 24
+                    y: 62
+                    width: 36
+                    height: 6
+                    radius: 2
+                    color: "#4A5361"
+                }
+
+                BusyIndicator {
+                    y: 6
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 40
+                    height: 40
+                    visible: model.statusUnknown
+                    running: visible
+                }
             }
-        }
 
-        BusyIndicator {
-            id: statusUnknownSpinner
-            anchors.horizontalCenter: pcIcon.horizontalCenter
-            anchors.verticalCenter: pcIcon.verticalCenter
-            anchors.verticalCenterOffset: -15
-            width: 75
-            height: 75
-            visible: model.statusUnknown
-            running: visible
-        }
+            Column {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: 28
+                anchors.rightMargin: 28
+                y: 116
+                spacing: 6
 
-        Label {
-            id: pcNameText
-            text: model.name
-            textFormat: Text.PlainText
+                Label {
+                    id: pcNameText
+                    width: parent.width
+                    text: model.name
+                    textFormat: Text.PlainText
+                    font.pixelSize: 28
+                    font.weight: Font.Bold
+                    elide: Text.ElideRight
+                }
 
-            width: parent.width
-            anchors.top: pcIcon.bottom
-            anchors.bottom: parent.bottom
-            font.pointSize: 30
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.Wrap
-            elide: Text.ElideRight
+                Row {
+                    spacing: 8
+
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 8
+                        height: 8
+                        radius: 4
+                        color: statusLabel.color
+                    }
+
+                    Label {
+                        id: statusLabel
+                        text: statusText
+                        color: ready ? Theme.online : model.online ? Theme.attention : Theme.mutedText
+                        font.pixelSize: 16
+                        font.weight: Font.DemiBold
+                    }
+                }
+
+                Label {
+                    width: parent.width
+                    text: {
+                        if (model.statusUnknown) {
+                            return ""
+                        }
+                        else if (!model.online) {
+                            return wakeSent ? qsTr("Wake signal sent. This may take a minute.") :
+                                   model.wakeable ? qsTr("Can be woken over the network") : ""
+                        }
+                        else if (!model.paired) {
+                            return qsTr("You'll get a PIN to enter on the PC")
+                        }
+                        else if (model.runningAppName) {
+                            return qsTr("Running: %1").arg(model.runningAppName)
+                        }
+                        else if (model.lastPlayedAppName) {
+                            return qsTr("Last played: %1").arg(model.lastPlayedAppName)
+                        }
+                        else {
+                            return qsTr("Ready to stream")
+                        }
+                    }
+                    textFormat: Text.PlainText
+                    color: "#B4BCC8"
+                    font.pixelSize: 16
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                }
+            }
+
+            // This shows what activating the card does, so it isn't a control of its own
+            Rectangle {
+                visible: actionText !== ""
+                anchors.left: parent.left
+                anchors.bottom: parent.bottom
+                anchors.margins: 28
+                width: Math.min(actionLabel.implicitWidth + 48, parent.width - 56)
+                height: 44
+                radius: 22
+                color: ready ? Theme.accent : Theme.selected
+
+                Label {
+                    id: actionLabel
+                    anchors.fill: parent
+                    anchors.leftMargin: 24
+                    anchors.rightMargin: 24
+                    text: actionText
+                    color: ready ? Theme.accentText : Theme.text
+                    font.pixelSize: 16
+                    font.weight: Font.Bold
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                }
+            }
         }
 
         // Display a tooltip with the full name if it's truncated
@@ -198,7 +392,7 @@ CenteredGridView {
                 }
                 NavigableMenuItem {
                     text: qsTr("Wake PC")
-                    onTriggered: computerModel.wakeComputer(index)
+                    onTriggered: pcDelegate.wake()
                     visible: !model.online && model.wakeable
                 }
                 NavigableMenuItem {
@@ -261,7 +455,9 @@ CenteredGridView {
                     pairDialog.pin = pin
                     pairDialog.open()
                 }
-            } else if (!model.online) {
+            } else if (!model.statusUnknown && model.wakeable) {
+                wake()
+            } else {
                 // Using open() here because it may be activated by keyboard
                 pcContextMenu.open()
             }
@@ -283,6 +479,26 @@ CenteredGridView {
             acceptedButtons: Qt.RightButton;
             onClicked: {
                 parent.pressAndHold()
+            }
+        }
+
+        // This must be on top of the MouseArea above
+        ToolButton {
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: pcGrid.cardSpacing / 2 + 20
+            width: 44
+            height: 44
+            focusPolicy: Qt.NoFocus
+            icon.source: "qrc:/res/more.svg"
+            icon.color: Theme.text
+            onClicked: pcContextMenu.popup(x + width - pcContextMenu.width, y + height + 8)
+
+            Accessible.name: qsTr("More options")
+
+            background: Rectangle {
+                radius: 22
+                color: parent.hovered ? Theme.selected : Theme.raised
             }
         }
 

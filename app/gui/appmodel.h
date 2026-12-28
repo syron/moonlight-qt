@@ -6,6 +6,7 @@
 #include "streaming/session.h"
 
 #include <QAbstractListModel>
+#include <QColor>
 #include <QVector>
 
 class AppModel : public QAbstractListModel
@@ -21,7 +22,19 @@ class AppModel : public QAbstractListModel
         AppIdRole,
         DirectLaunchRole,
         AppCollectorGameRole,
+        LastPlayedRole,
+        PlayTimeRole,
     };
+
+    // The app to highlight above the grid: the running app if there is one,
+    // otherwise the most recently played app. The ID is 0 if there's neither.
+    Q_PROPERTY(int featuredAppId READ featuredAppId NOTIFY featuredAppChanged)
+    Q_PROPERTY(QString featuredAppName READ featuredAppName NOTIFY featuredAppChanged)
+    Q_PROPERTY(bool featuredAppRunning READ featuredAppRunning NOTIFY featuredAppChanged)
+    Q_PROPERTY(bool featuredAppCollectorGame READ featuredAppCollectorGame NOTIFY featuredAppChanged)
+    Q_PROPERTY(QUrl featuredAppBoxArt READ featuredAppBoxArt NOTIFY featuredAppChanged)
+    Q_PROPERTY(qint64 featuredAppLastPlayed READ featuredAppLastPlayed NOTIFY featuredAppChanged)
+    Q_PROPERTY(qint64 featuredAppPlayTime READ featuredAppPlayTime NOTIFY featuredAppChanged)
 
 public:
     explicit AppModel(QObject *parent = nullptr);
@@ -46,6 +59,19 @@ public:
     // Picks up sessions that were streamed since the history was last loaded
     Q_INVOKABLE void reloadPlayHistory();
 
+    Q_INVOKABLE QUrl getBoxArt(int appId);
+
+    // Returns a dark color matching the box art, suitable as background for light text
+    Q_INVOKABLE QColor getBoxArtTint(const QUrl& boxArt);
+
+    int featuredAppId() const { return featuredApp().id; }
+    QString featuredAppName() const { return featuredApp().name; }
+    bool featuredAppRunning() const { return m_CurrentGameId != 0 && featuredApp().id == m_CurrentGameId; }
+    bool featuredAppCollectorGame() const { return featuredApp().isAppCollectorGame; }
+    QUrl featuredAppBoxArt() { return getBoxArt(featuredApp().id); }
+    qint64 featuredAppLastPlayed() const { return historyForApp(featuredApp()).lastPlayedMs; }
+    qint64 featuredAppPlayTime() const { return historyForApp(featuredApp()).playTimeSecs; }
+
     QVariant data(const QModelIndex &index, int role) const override;
 
     int rowCount(const QModelIndex &parent) const override;
@@ -61,6 +87,7 @@ private slots:
 
 signals:
     void computerLost();
+    void featuredAppChanged();
 
 private:
     void updateAppList(QVector<NvApp> newList);
@@ -71,11 +98,16 @@ private:
 
     void sortApps(QVector<NvApp>& appList) const;
 
+    PlayHistory::Entry historyForApp(const NvApp& app) const;
+
+    NvApp featuredApp() const;
+
     QSharedPointer<NvComputer> m_Computer;
     BoxArtManager m_BoxArtManager;
     ComputerManager* m_ComputerManager;
     QVector<NvApp> m_VisibleApps, m_AllApps;
     QHash<QString, PlayHistory::Entry> m_PlayHistory;
+    QHash<QUrl, QColor> m_BoxArtTints;
     int m_CurrentGameId;
     bool m_ShowHiddenGames;
 };

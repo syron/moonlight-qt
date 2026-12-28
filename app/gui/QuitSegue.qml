@@ -3,12 +3,18 @@ import QtQuick.Controls 2.2
 
 import ComputerManager 1.0
 import Session 1.0
+import Theme 1.0
 
 Item {
     property string appName
     property var quitRunningAppFn
     property Session nextSession : null
     property string nextAppName : ""
+    property url nextBoxArt
+    property color nextTint : Theme.background
+
+    property url boxArt
+    property color tint : Theme.background
 
     property string stageText : qsTr("Quitting %1...").arg(appName)
 
@@ -17,7 +23,7 @@ Item {
         // Display a failed dialog if we got an error, and wait for it to close before popping
         if (error !== undefined) {
             nextSession = null
-            stageSpinner.visible = false
+            stageView.spinning = false
             errorDialog.text = error
             errorDialog.open()
             console.error(error)
@@ -29,7 +35,12 @@ Item {
             var sessionToStart = nextSession
             nextSession = null
             var component = Qt.createComponent("StreamSegue.qml")
-            stackView.replace(component, {"appName": nextAppName, "session": sessionToStart})
+            stackView.replace(component, {
+                                  "appName": nextAppName,
+                                  "session": sessionToStart,
+                                  "boxArt": nextBoxArt,
+                                  "tint": nextTint
+                              })
         }
         else {
             // Exit this view
@@ -58,25 +69,13 @@ Item {
         ComputerManager.quitAppCompleted.disconnect(quitAppCompleted)
     }
 
-    Row {
-        anchors.centerIn: parent
-        spacing: 5
-
-        BusyIndicator {
-            id: stageSpinner
-            running: visible
-        }
-
-        Label {
-            id: stageLabel
-            height: stageSpinner.height
-            text: stageText
-            textFormat: Text.PlainText
-            font.pointSize: 20
-            verticalAlignment: Text.AlignVCenter
-
-            wrapMode: Text.Wrap
-        }
+    StageView {
+        id: stageView
+        anchors.fill: parent
+        color: tint
+        title: appName
+        stage: stageText
+        boxArt: parent.boxArt
     }
 
     ErrorMessageDialog {
