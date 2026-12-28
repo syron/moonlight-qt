@@ -171,7 +171,7 @@ void StreamingPreferences::reload()
                                                static_cast<int>(settings.value(SER_STARTWINDOWED, true).toBool() ? UIDisplayMode::UI_WINDOWED
                                                                                                                  : UIDisplayMode::UI_MAXIMIZED)).toInt());
     appSortMode = static_cast<AppSortMode>(settings.value(SER_APPSORTMODE,
-                                                          static_cast<int>(AppSortMode::ASM_NAME)).toInt());
+                                                          static_cast<int>(AppSortMode::ASM_RECENTLY_PLAYED)).toInt());
     language = static_cast<Language>(settings.value(SER_LANGUAGE,
                                                     static_cast<int>(Language::LANG_AUTO)).toInt());
 
