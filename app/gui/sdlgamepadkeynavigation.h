@@ -28,6 +28,10 @@ public:
 
     Q_INVOKABLE int getConnectedGamepads();
 
+    // Names of the buttons that disconnect a stream, as printed on the
+    // first connected gamepad. Empty if no gamepad can be used for this.
+    Q_INVOKABLE QStringList getDisconnectButtons();
+
 private:
     void sendKey(QEvent::Type type, Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier);
 

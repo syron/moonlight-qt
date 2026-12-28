@@ -358,3 +358,43 @@ int SdlGamepadKeyNavigation::getConnectedGamepads()
 
     return count;
 }
+
+QStringList SdlGamepadKeyNavigation::getDisconnectButtons()
+{
+    Q_ASSERT(m_Enabled);
+
+    // SdlInputHandler ignores the button combo in this case
+    if (qgetenv("NO_GAMEPAD_QUIT") == "1") {
+        return {};
+    }
+
+    int numJoysticks = SDL_NumJoysticks();
+    for (int i = 0; i < numJoysticks; i++) {
+        if (!SDL_IsGameController(i)) {
+            continue;
+        }
+
+        // These are the start, back, and shoulder buttons in SDL terms
+        switch (SDL_GameControllerTypeForIndex(i)) {
+        case SDL_CONTROLLER_TYPE_XBOX360:
+            return { "Start", "Back", "LB", "RB" };
+        case SDL_CONTROLLER_TYPE_XBOXONE:
+            return { "Menu", "View", "LB", "RB" };
+        case SDL_CONTROLLER_TYPE_PS4:
+            return { "Options", "Share", "L1", "R1" };
+#if SDL_VERSION_ATLEAST(2, 0, 14)
+        case SDL_CONTROLLER_TYPE_PS5:
+            return { "Options", "Create", "L1", "R1" };
+#endif
+        case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO:
+#if SDL_VERSION_ATLEAST(2, 24, 0)
+        case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+#endif
+            return { "+", QString(QChar(0x2212)), "L", "R" };
+        default:
+            return { "Start", "Select", "L1", "R1" };
+        }
+    }
+
+    return {};
+}

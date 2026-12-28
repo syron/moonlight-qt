@@ -1491,6 +1491,10 @@
         <source>End the stream with</source>
         <translation>Avsluta strömmen med</translation>
     </message>
+    <message>
+        <source>or on the keyboard</source>
+        <translation>eller på tangentbordet</translation>
+    </message>
 </context>
 <context>
     <name>Theme</name>
