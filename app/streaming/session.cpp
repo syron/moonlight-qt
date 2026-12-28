@@ -15,6 +15,10 @@
 #include "video/slvid.h"
 #endif
 
+#ifdef Q_OS_DARWIN
+#include "macwindowutils.h"
+#endif
+
 #ifdef Q_OS_WIN32
 // Scaling the icon down on Win32 looks dreadful, so render at lower res
 #define ICON_SIZE 32
@@ -604,6 +608,7 @@ Session::Session(QSharedPointer<NvComputer> computer, NvApp& app, StreamingPrefe
       m_MouseEmulationRefCount(0),
       m_FlushingWindowEventsRef(0),
       m_ShouldExit(false),
+      m_HadFocusAtExit(false),
       m_AsyncConnectionSuccess(false),
       m_PortTestResults(0),
       m_OpusDecoder(nullptr),
@@ -1334,10 +1339,10 @@ private:
 
         // Notify the UI
         if (shouldQuit) {
-            emit m_Session->quitStarting();
+            emit m_Session->quitStarting(m_Session->m_HadFocusAtExit);
         }
         else {
-            emit m_Session->sessionFinished(m_Session->m_PortTestResults);
+            emit m_Session->sessionFinished(m_Session->m_PortTestResults, m_Session->m_HadFocusAtExit);
         }
 
         // Finish cleanup of the connection state if we didn't already do so above
@@ -1357,7 +1362,7 @@ private:
             }
 
             // Session is finished now
-            emit m_Session->sessionFinished(m_Session->m_PortTestResults);
+            emit m_Session->sessionFinished(m_Session->m_PortTestResults, m_Session->m_HadFocusAtExit);
         }
 
         // Exit the entire program if requested
@@ -1905,6 +1910,10 @@ void Session::dispatchDeferredCleanup()
     // This must be called after the decoder is deleted, because
     // the renderer may want to interact with the window.
     if (m_Window != nullptr) {
+        // Remember if we had focus, so the UI knows whether it should take focus
+        // back or leave the user alone in whatever app they've switched to.
+        m_HadFocusAtExit = (SDL_GetWindowFlags(m_Window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+
         SDL_DestroyWindow(m_Window);
         m_Window = nullptr;
     }
@@ -1937,6 +1946,15 @@ void Session::exec()
     // we've emitted from the async connection thread.
     QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
     QCoreApplication::sendPostedEvents();
+
+#ifdef Q_OS_DARWIN
+    // StreamSegue leaves hiding a full-screen window to us, since we have to wait
+    // for it to leave its full-screen space first.
+    if (m_QtWindow != nullptr && (m_QtWindow->windowStates() & Qt::WindowFullScreen)) {
+        MacWindowUtils::leaveFullScreenUntilNextShow(m_QtWindow);
+        m_QtWindow->setProperty("visible", false);
+    }
+#endif
 
     int x, y, width, height;
     getWindowDimensions(m_StreamConfig.width, m_StreamConfig.height, false, x, y, width, height);

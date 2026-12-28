@@ -38,8 +38,11 @@ Item {
         stageLabel.visible = false
         hintText.visible = false
 
-        // Hide the window now that streaming has begun
-        window.visible = false
+        // Hide the window now that streaming has begun. On macOS, a full-screen
+        // window must leave its full-screen space first, so Session does it.
+        if (Qt.platform.os !== "osx" || window.visibility !== Window.FullScreen) {
+            window.visible = false
+        }
     }
 
     function displayLaunchError(text)
@@ -49,7 +52,24 @@ Item {
         console.error(text)
     }
 
-    function quitStarting()
+    function showWindow(restoreFocus)
+    {
+        // Don't take focus if the window is already showing, since the user
+        // may have switched to another app in the meantime.
+        var wasHidden = !window.visible
+
+        window.visible = true
+
+        // Showing the window doesn't activate the app on macOS. If the streaming
+        // window was in a full-screen space, another app may have been activated
+        // when it closed, so we must explicitly take focus back.
+        if (wasHidden && restoreFocus) {
+            window.raise()
+            window.requestActivate()
+        }
+    }
+
+    function quitStarting(restoreFocus)
     {
         // Reuse this segue view so we stay alive until sessionFinished() fires
         stageText = qsTranslate("QuitSegue", "Quitting %1...").arg(appName)
@@ -57,10 +77,10 @@ Item {
         stageLabel.visible = true
 
         // Show the Qt window again to show quit status
-        window.visible = true
+        showWindow(restoreFocus)
     }
 
-    function sessionFinished(portTestResult)
+    function sessionFinished(portTestResult, restoreFocus)
     {
         if (portTestResult !== 0 && portTestResult !== -1 && streamSegueErrorDialog.text) {
             streamSegueErrorDialog.text += "\n\n" + qsTr("This PC's Internet connection is blocking Moonlight. Streaming over the Internet may not work while connected to this network.")
@@ -80,7 +100,7 @@ Item {
         }
         else {
             // Show the Qt window again after streaming
-            window.visible = true
+            showWindow(restoreFocus)
 
             // Display any launch errors. We do this after
             // the Qt UI is visible again to prevent losing
@@ -162,7 +182,7 @@ Item {
 
             // Initialize the session and probe for host/client capabilities
             if (!session.initialize(window)) {
-                sessionFinished(0);
+                sessionFinished(0, false);
                 return;
             }
 

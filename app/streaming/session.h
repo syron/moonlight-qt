@@ -142,9 +142,9 @@ signals:
 
     void displayLaunchError(QString text);
 
-    void quitStarting();
+    void quitStarting(bool restoreFocus);
 
-    void sessionFinished(int portTestResult);
+    void sessionFinished(int portTestResult, bool restoreFocus);
 
     void launchWarningsChanged();
 
@@ -271,6 +271,7 @@ private:
     int m_FlushingWindowEventsRef;
     QStringList m_LaunchWarnings;
     bool m_ShouldExit;
+    bool m_HadFocusAtExit;
 
     bool m_AsyncConnectionSuccess;
     int m_PortTestResults;
